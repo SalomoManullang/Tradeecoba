@@ -3,12 +3,12 @@
   const { h, route, actions, clicks, session, done, go, flash, render } = UI;
   const { esc } = h;
 
-  function userList() {
-    return DB.t('users').map((u) => `
-      <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between" data-click="loginAs" data-id="${u.id}">
-        <span><strong>${h.ROLE_LABEL[u.role]}</strong>${u.channel_codes ? ' · ' + u.channel_codes.join(', ') : ''}<br><span class="text-muted">${esc(u.email)}</span></span>
-        <i class="flaticon2-right-arrow align-self-center kt-font-brand"></i>
-      </button>`).join('');
+  // Pilih role (tanpa login): dropdown semua user demo
+  const roleLabel = (u) => { const r = h.ROLE_LABEL[u.role] || u.role; const extra = u.channel_codes ? u.channel_codes.join(', ') : u.lp_dc || '';
+    const nm = String(u.name || '').replace(/\s*\(Demo\)$/, ''); const showName = nm && !nm.toLowerCase().startsWith(r.toLowerCase()) && nm !== extra;
+    return [r, extra].filter(Boolean).join(' · ') + (showName ? ` (${nm})` : ''); };
+  function roleSelect(sel) {
+    return `<select class="form-control" id="role-pick" name="uid" required>${DB.t('users').map((u) => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(roleLabel(u))}</option>`).join('')}</select>`;
   }
 
   // Kerangka halaman login-3 Tradee: background login6.png + kotak di kiri / tengah
@@ -36,25 +36,21 @@
     return {
       title: 'Login', bare: true, html: loginShell('col-lg-1', 'col-lg-4', `
         <div class="kt-login__signin">
-          <div class="kt-login__head"><h3 class="kt-login__title">Sign In</h3></div>
+          <div class="kt-login__head"><h3 class="kt-login__title">Pilih Role</h3></div>
           <!--flash-->
           <form data-action="login">
-            <div class="input-group"><input class="form-control" type="text" placeholder="Email / username" name="email" autocomplete="off" required></div><br>
-            <div class="input-group"><input class="form-control" type="password" placeholder="Password" name="password" required></div><br>
-            <button type="submit" class="btn btn-brand btn-elevate kt-login__btn-primary">Sign In</button>
+            <label class="kt-font-bold mb-2" for="role-pick">Masuk sebagai</label>
+            ${roleSelect()}<br>
+            <button type="submit" class="btn btn-brand btn-elevate kt-login__btn-primary">Masuk</button>
           </form>
-          <div class="kt-portlet mt-4 demo-users"><div class="kt-portlet__body p-3">
-            <div class="kt-font-bold mb-2">Akun demo prototype <span class="text-muted font-weight-normal small">(klik untuk masuk · password <code>${window.Seed.PASSWORD}</code>)</span></div>
-            <div class="list-group small">${userList()}</div>
-            <div class="small text-muted mt-2">Prototype front-end: tidak terhubung ke server, data dummy tersimpan di browser ini.</div>
-          </div></div>
+          <div class="small text-muted mt-4">Prototype front-end: tanpa login. Pilih role untuk masuk; data dummy tersimpan di browser ini.</div>
         </div>`),
     };
   }, { public: true });
 
   actions.login = (f) => {
-    const u = DB.t('users').find((x) => x.email.toLowerCase() === String(f.get('email')).toLowerCase());
-    if (!u || f.get('password') !== window.Seed.PASSWORD) { flash('danger', 'Wrong email or password!'); render(); return; }
+    const u = DB.byId('users', Number(f.get('uid')));
+    if (!u) { flash('danger', 'Pilih role terlebih dahulu.'); render(); return; }
     session.set({ userId: u.id });
     go('/lobby');
   };
@@ -63,6 +59,7 @@
     session.set({ userId: Number(d.id) });
     go(s.year ? '/' : '/lobby');
   };
+  actions.switchRole = (f) => { const s_ = session.get(); session.set({ userId: Number(f.get('uid')) }); go(s_.year ? '/' : '/lobby'); };
   clicks.goLobby = () => go('/lobby');
   clicks.toggleAside = () => { const a = document.getElementById('kt_aside'); if (a) a.classList.toggle('kt-aside--on'); };
 
@@ -73,7 +70,8 @@
       <div class="kt-login__signin">
         <div class="kt-login__head"><h3 class="kt-login__title">Ganti Role (demo)</h3></div>
         <p class="text-center text-muted">Sekarang: ${esc(user.name)} (${h.ROLE_LABEL[user.role]})</p>
-        <div class="list-group small demo-users">${userList()}</div>
+        <form data-action="switchRole"><label class="kt-font-bold mb-2" for="role-pick">Masuk sebagai</label>${roleSelect(user.id)}<br>
+          <button type="submit" class="btn btn-brand btn-elevate kt-login__btn-primary">Ganti Role</button></form>
         <div class="text-center mt-3"><a href="#/" class="btn btn-secondary btn-sm">Batal</a></div>
       </div>`),
   }), { noYear: true });

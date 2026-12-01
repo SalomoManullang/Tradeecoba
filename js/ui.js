@@ -248,9 +248,6 @@
               <a href="#/" class="cmp-side-logo"><img alt="Logo" src="${logo}" /></a>
               <button type="button" class="cmp-side-toggle" data-click="toggleSidebar" title="Perkecil / perlebar sidebar" aria-label="Perkecil / perlebar sidebar"><i class="bi bi-chevron-double-left"></i></button>
             </div>
-            <button class="btn btn-info btn-elevate kt-login__btn-primary cmp-year" data-click="goLobby" title="Ganti tahun">
-              <i class="bi bi-calendar3"></i><p>${year}</p>
-            </button>
           </div>
           <div class="cmp-side-menu" id="kt_aside_menu_wrapper">
             <div id="kt_aside_menu" data-ktmenu-vertical="1" data-ktmenu-dropdown="1" data-ktmenu-scroll="0">

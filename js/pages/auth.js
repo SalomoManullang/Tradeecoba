@@ -34,7 +34,7 @@
   }
 
   route('/login', () => {
-    if (UI.currentUser()) UI.redirect('/lobby');
+    if (UI.currentUser()) UI.redirect('/');
     return {
       title: 'Login', bare: true, html: loginShell('col-lg-1', 'col-lg-4', `
         <div class="kt-login__signin">
@@ -53,16 +53,14 @@
   actions.login = (f) => {
     const u = DB.byId('users', Number(f.get('uid')));
     if (!u) { flash('danger', 'Pilih role terlebih dahulu.'); render(); return; }
-    session.set({ userId: u.id });
-    go('/lobby');
+    session.set({ userId: u.id, year: YEAR });
+    go('/');
   };
   clicks.loginAs = (d) => {
-    const s = session.get();
-    session.set({ userId: Number(d.id) });
-    go(s.year ? '/' : '/lobby');
+    session.set({ userId: Number(d.id), year: YEAR });
+    go('/');
   };
-  actions.switchRole = (f) => { const s_ = session.get(); session.set({ userId: Number(f.get('uid')) }); go(s_.year ? '/' : '/lobby'); };
-  clicks.goLobby = () => go('/lobby');
+  actions.switchRole = (f) => { session.set({ userId: Number(f.get('uid')), year: YEAR }); go('/'); };
   clicks.toggleAside = () => { const a = document.getElementById('kt_aside'); if (a) a.classList.toggle('kt-aside--on'); };
 
   route('/logout', () => { session.clear(); UI.redirect('/login'); }, { noYear: true });
@@ -78,43 +76,10 @@
       </div>`),
   }), { noYear: true });
 
-  // ---------------------------------------------------------------- lobby (Choose Year)
-  route('/lobby', ({}, q, { user }) => {
-    const isHo = h.SETUP_ROLES.includes(user.role);
-    const years = DB.t('years').filter((y) => y.is_active || isHo).sort((a, b) => a.year - b.year);
-    return {
-      title: 'Lobby', bare: true, html: loginShell('col-lg-4', 'col-lg-4', `
-        <div class="kt-login__signin">
-          <div class="kt-login__head" style="margin-bottom:10px"><h3 class="kt-login__title">Choose Year</h3></div>
-          <!--flash-->
-          <br>
-          <div class="row">
-            ${years.map((y) => `<div class="col-lg-4 mb-3"><button type="button" class="btn ${y.is_active ? 'btn-brand' : 'btn-secondary'} btn-elevate kt-login__btn-primary" style="width:100%"
-              data-click="chooseYear" data-year="${y.year}" title="${y.is_active ? '' : 'Nonaktif'}"><p style="font-size:30px; margin:0px; font-weight:600">${y.year}</p></button></div>`).join('')}
-          </div>
-          ${isHo ? `<div class="kt-portlet mt-3"><div class="kt-portlet__body p-3">
-            <div class="kt-font-bold mb-2">Tambah tahun program <span class="menu-new">BARU</span></div>
-            <form data-action="addYear" class="d-flex gap-2">
-              <input type="number" name="year" class="form-control" min="2020" max="2100" placeholder="${new Date().getFullYear() + 1}" required>
-              <input type="text" name="note" class="form-control" placeholder="Catatan (opsional)">
-              <button class="btn btn-brand">Tambah</button>
-            </form>
-            <div class="form-text small text-muted mt-2">Aktif/nonaktifkan: ${years.map((y) => `<a href="#" class="mr-2" data-click="toggleYear" data-year="${y.year}">${y.year} <i class="la la-toggle-${y.is_active ? 'on' : 'off'}"></i></a>`).join('')}</div>
-          </div></div>` : ''}
-          <div class="text-center mt-2"><span class="text-muted small">${esc(user.name)} (${h.ROLE_LABEL[user.role]}) · </span><a href="#/logout" class="small">Logout</a></div>
-        </div>`),
-    };
-  }, { noYear: true });
+  // Choose Year dihapus: prototype langsung masuk ke tahun 2027
+  const YEAR = 2027;
+  route('/lobby', () => { session.set({ year: YEAR }); UI.redirect('/'); }, { noYear: true });
 
-  clicks.chooseYear = (d) => { session.set({ year: Number(d.year) }); go('/'); };
-  clicks.toggleYear = (d) => { const y = DB.t('years').find((x) => x.year === Number(d.year)); y.is_active = !y.is_active; DB.save(); render(); };
-  actions.addYear = (f) => {
-    const year = Number(f.get('year'));
-    if (!Number.isInteger(year) || year < 2020 || year > 2100) { flash('danger', 'Tahun tidak valid'); render(); return; }
-    const ex = DB.t('years').find((y) => y.year === year);
-    if (ex) ex.is_active = true; else DB.t('years').push({ year, is_active: true, note: f.get('note') || null });
-    done('success', `Tahun ${year} ditambahkan. Silakan pilih tahun lalu buat program.`, '/lobby');
-  };
   clicks.resetData = () => {
     if (!confirm('Kembalikan semua data demo ke kondisi awal? Semua perubahan Anda akan hilang.')) return;
     DB.reset();

@@ -36,7 +36,7 @@
   route('/login', () => {
     if (UI.currentUser()) UI.redirect('/');
     return {
-      title: 'Login', bare: true, html: loginShell('col-lg-1', 'col-lg-4', `
+      title: 'Login', bare: true, html: loginShell('col-lg-4', 'col-lg-4', `
         <div class="kt-login__signin">
           <div class="kt-login__head"><h3 class="kt-login__title">Pilih Role</h3></div>
           <!--flash-->

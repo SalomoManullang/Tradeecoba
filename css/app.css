@@ -101,7 +101,7 @@ th { vertical-align: middle !important; text-align: center; }
 .proto-note a { color: #22b9ff; }
 
 /* ---------- halaman login / lobby ---------- */
-.login-bg { position: fixed; inset: 0; background: #f2f3f8 url("../assets/paragon/login6.png") top center / 100% auto no-repeat; }
+.login-bg { position: fixed; inset: 0; background: #fff; } /* ilustrasi login6.png dihilangkan */
 .login-wrap { position: relative; min-height: 100vh; padding: 6vh 0; }
 .kt-login__title { font-size: 1.5rem; font-weight: 500; color: #67666e; margin-bottom: 1rem; }
 .demo-users .list-group-item { background: rgba(255, 255, 255, .85); }

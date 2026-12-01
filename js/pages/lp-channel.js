@@ -16,10 +16,13 @@
   const reviewerOf = (ch) => (ch.mou && ch.mou.reviewer) || 'ADMIN_SALES_HO';
   const pctIn = (key, val, attrs = '') => `<div class="cx-suffix"><input class="cx-in" data-k="${key}" inputmode="decimal" value="${nv(val)}" placeholder="Tanpa batas" ${attrs}><span>%</span></div>`;
 
+  const ICO_SEARCH = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>';
+  const ICO_DOWN = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+  const ICO_UP = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>';
   // ---------------------------------------------------------------- Layer Approval (Pendaftaran & Pencairan)
   const SAMPLE = { REGISTRATION: { BELOW_LOWEST_TIER: false, RATE_BELOW_MIN: true }, PAYOUT: {} };
   const condList = (phase, p, cur) => (L.COND[phase] || []).filter(([code, , , type]) => (type === 'flag' || code === cur) && (code !== 'VALUE_OVER_BUDGET' || L.FR(p)));
-  function approvalHtml(S, phase, p, ro) {
+  function approvalHtml(S, phase, p, ro, part) {
     const pay = phase === 'PAYOUT'; const meta = L.condMeta(phase);
     const cards = S.layers.map((l, i) => {
       const isIf = l.rule === 'IF';
@@ -43,7 +46,7 @@
     const facts = {}; for (const code of used) { const m = meta[code]; const v = S.sample[code]; facts[code] = m && m.type === 'num' ? pnum(v) : !!v; }
     const rt = L.buildRoute(phase, S.layers, facts);
     const roles = rt.filter((r) => r.status === 'RUN').map((r) => L.ROLES[r.role] || r.role);
-    const preview = `<aside class="cx-sub" style="gap:12px"><div class="cx-col"><h3 class="t-h5">Pratinjau Rute</h3><span class="t-sm">Coba kondisi untuk melihat layer mana yang berjalan.</span></div>
+    const preview = `<div class="cx-col" style="gap:12px"><div class="cx-col"><h3 class="t-h5">Pratinjau Rute</h3><span class="t-sm">Coba kondisi untuk melihat layer mana yang berjalan.</span></div>
       ${used.length ? `<div class="cx-col" style="gap:10px"><span class="t-sm-b">Contoh Hasil Pengecekan</span>${used.map((code) => { const m = meta[code]; if (!m) return '';
         return m.type === 'num' ? `<label class="cx-col" style="gap:4px"><span class="t-sm">${esc(m.label)}</span><input class="cx-in md" data-k="s_${code}" data-inp="apSample" data-code="${code}" value="${esc(S.sample[code] === undefined ? '' : S.sample[code])}"></label>`
           : `<label class="cx-check" style="align-items:flex-start"><input type="checkbox" data-chg="apFlag" data-code="${code}" ${S.sample[code] ? 'checked' : ''}><span>${esc(m.label)}</span></label>`; }).join('')}</div>` : ''}
@@ -51,12 +54,13 @@
       ${rt.map((r, i) => { const l = S.layers[i]; const hits = l.rule === 'IF' ? l.conds.filter((c) => L.testCond(meta, c, facts)).map((c) => (meta[c.code] || {}).label) : [];
         const t = r.status === 'MERGED' ? tag(`Digabung dengan layer ${r.mergedWith}`, 'plain') : r.status === 'SKIP' ? tag('Dilewati') : l.rule === 'IF' ? tag('Berjalan', 'ok') : tag('Wajib', 'info');
         const why = r.status === 'SKIP' ? 'Kondisi tidak terpenuhi.' : l.rule === 'IF' ? `Karena: ${hits.join(', ')}.` : 'Selalu berjalan.';
-        return `<div class="cx-row" style="flex-wrap:nowrap;align-items:flex-start"><span class="cx-numdot ${r.status === 'RUN' ? 'solid' : 'off'}">${i + 1}</span><div class="cx-col" style="gap:6px"><span class="t-strong">${esc(L.ROLES[r.role] || r.role)}</span><span>${t}</span><span class="t-sm">${esc(why)}</span></div></div>`; }).join('')}</aside>`;
+        return `<div class="cx-row" style="flex-wrap:nowrap;align-items:flex-start"><span class="cx-numdot ${r.status === 'RUN' ? 'solid' : 'off'}">${i + 1}</span><div class="cx-col" style="gap:6px"><span class="t-strong">${esc(L.ROLES[r.role] || r.role)}</span><span>${t}</span><span class="t-sm">${esc(why)}</span></div></div>`; }).join('')}</div>`;
+    if (part === 'preview') return preview;
     return `<div class="cx-col"><h2 class="t-h4">Layer Approval · Fase ${pay ? 'Pencairan' : 'Pendaftaran'}</h2><span class="t-sm">${pay ? 'Siapa yang menyetujui pencairan rebate untuk channel ini.' : 'Siapa yang menyetujui pendaftaran toko, dan kapan tiap layer berjalan.'}</span></div>
       ${pay ? '<div class="cx-alert blue"><span class="ic">i</span><div><b>Kondisi approval Pencairan belum ditentukan</b>Layer di bawah ini selalu wajib. Kondisi untuk Pencairan dan Aturan Pencairan dibahas di fase berikutnya.</div></div>' : ''}
-      <div class="cx-apgrid"><fieldset ${ro ? 'disabled' : ''} class="cx-col" style="gap:16px;border:0;padding:0;margin:0">${cards || '<span class="t-sm">Belum ada layer.</span>'}
+      <fieldset ${ro ? 'disabled' : ''} class="cx-col" style="gap:16px;border:0;padding:0;margin:0">${cards || '<span class="t-sm">Belum ada layer.</span>'}
         <button type="button" class="cx-btn cx-s" style="align-self:flex-start" data-on="apAdd">Tambah Layer</button>
-        <span class="t-sm">Layer berurutan dengan role yang sama digabung otomatis saat rute dibuat.<br>Tidak ada persetujuan otomatis.</span></fieldset>${preview}</div>`;
+        <span class="t-sm">Layer berurutan dengan role yang sama digabung otomatis saat rute dibuat.<br>Tidak ada persetujuan otomatis.</span></fieldset>`;
   }
   function approvalOn(phase, p) {
     const firstCode = () => condList(phase, p)[0][0];
@@ -84,6 +88,7 @@
     init: (p, ch) => ({ layers: clone(getL(ch)), sample: clone(SAMPLE[phase] || {}) }),
     data: (S) => S.layers,
     html: (S, p, ch, ro) => approvalHtml(S, phase, p, ro),
+    sideTop: phase === 'PAYOUT' ? null : (S, p, ch, ro) => approvalHtml(S, phase, p, ro, 'preview'),
     on: (p) => approvalOn(phase, p),
     save: (S) => (S.layers.length ? [] : ['Tambahkan minimal satu layer approval.']).concat(L.layersErrors(cleanLayers(S.layers, phase))),
     note: (S, p, ch) => `Rute: ${routeTxt(cleanLayers(S.layers, phase))}`,
@@ -98,22 +103,18 @@
     data: (S) => S.s,
     html: (S, p, ch, ro) => {
       const s = S.s; const FRon = L.FR(p);
-      return `<div class="cx-col"><h2 class="t-h4">Pengaturan</h2><span class="t-sm">Mekanisme rebate dan batas minimum untuk channel ini. Batas maksimum berasal dari Matriks Kelas.</span></div>
-        <fieldset ${ro ? 'disabled' : ''} class="cx-grid2" style="gap:24px;align-items:start;border:0;padding:0;margin:0">
-          <div class="cx-col" style="gap:20px"><div class="cx-col"><h3 class="t-h5">Mekanisme</h3>
-            <span class="t-sm">Diatur di Informasi Program: ${[s.semester && 'rebate semester', s.yearly && 'rebate yearly', FRon && `fixed rebate ${esc(L.frName(p))}`].filter(Boolean).join(', ') || 'tidak ada'} aktif.</span></div>
-            ${s.semester ? (() => { const r1 = isFinite(s.ratio_s1) && s.ratio_s1 !== null ? s.ratio_s1 : NaN; const r2 = isFinite(r1) ? 100 - r1 : NaN; const bad = !(r1 > 0 && r2 > 0);
-              return `<div class="cx-col" style="gap:16px"><div class="cx-col"><h3 class="t-h5">Pencairan Semester</h3><span class="t-sm">Target dan pencairan semester toko dibagi dengan rasio ini. CBD tidak mengisi pembagian per toko.</span></div>
-              <div class="cx-field"><span class="cx-label">Pembagian rasio pencairan semester</span>
-                <div class="cx-grid2" style="gap:12px"><label class="cx-col" style="gap:6px"><span class="t-sm-b">S1 · Jan – Jun</span><div class="cx-suffix"><input class="cx-in ${bad ? 'bad' : ''}" data-k="r1" data-chg="ratio" data-f="s1" inputmode="decimal" value="${nv(r1)}" aria-label="Rasio S1 (%)"><span>%</span></div></label>
-                  <label class="cx-col" style="gap:6px"><span class="t-sm-b">S2 · Jul – Des</span><div class="cx-suffix"><input class="cx-in ${bad ? 'bad' : ''}" data-k="r2" data-chg="ratio" data-f="s2" inputmode="decimal" value="${nv(r2)}" aria-label="Rasio S2 (%)"><span>%</span></div></label></div>
-                <div style="display:flex;height:8px;border-radius:4px;overflow:hidden;background:#EBEBEB" role="img" aria-label="Rasio S1 ${nv(r1)}% dan S2 ${nv(r2)}%"><div style="width:${isFinite(r1) ? Math.max(0, Math.min(100, r1)) : 0}%;background:#304DDE"></div><div style="flex:1;background:#ADB7F2"></div></div>
-                ${bad ? '<span class="cx-err">S1 dan S2 harus di antara 0 dan 100%, jumlahnya 100%.</span>' : `<span class="cx-help">S1 ${nv(r1)}% : S2 ${nv(r2)}%. Isi salah satu, sisi lain menyesuaikan otomatis.</span>`}</div></div>`; })() : ''}</div>
-          <div class="cx-col" style="gap:20px"><div class="cx-col"><h3 class="t-h5">Batas Minimum Rate</h3><span class="t-sm">Semua isian opsional. Kosong berarti tidak ada batas bawah.</span></div>
-            ${s.yearly ? field('Yearly % minimum', pctIn('mY', s.min_yearly, 'data-inp="num" data-f="min_yearly"')) : ''}
-            ${FRon ? field(`${esc(L.frName(p))} % minimum`, pctIn('mF', s.min_fr, 'data-inp="num" data-f="min_fr"')) : ''}
-            ${s.semester ? field('Semester % minimum', pctIn('mS', s.min_sem, 'data-inp="num" data-f="min_sem"')) : ''}
-            </div></fieldset>`;
+      // mockup S8: Batas Minimum Rate 3 kolom; rasio pencairan semester (permintaan sebelumnya) di bawahnya
+      const r1 = isFinite(s.ratio_s1) && s.ratio_s1 !== null ? s.ratio_s1 : NaN; const r2 = isFinite(r1) ? 100 - r1 : NaN; const bad = !(r1 > 0 && r2 > 0);
+      const mins = [s.yearly && field('Yearly % minimum', pctIn('mY', s.min_yearly, 'data-inp="num" data-f="min_yearly"')), FRon && field(`${esc(L.frName(p))} % minimum`, pctIn('mF', s.min_fr, 'data-inp="num" data-f="min_fr"')), s.semester && field('Semester % minimum', pctIn('mS', s.min_sem, 'data-inp="num" data-f="min_sem"'))].filter(Boolean);
+      return `<div class="cx-col"><h2 class="t-h4">Pengaturan</h2><span class="t-sm">Batas minimum rate untuk channel ini. Batas maksimum berasal dari Matriks Kelas.</span></div>
+        <fieldset ${ro ? 'disabled' : ''} class="cx-col" style="gap:20px;border:0;padding:0;margin:0">
+          <div class="cx-col"><h3 class="t-h5">Batas Minimum Rate</h3><span class="t-sm">Semua isian opsional. Kosong berarti tidak ada batas bawah.</span></div>
+          <div class="cx-grid3" style="align-items:start">${mins.join('')}</div>
+          ${s.semester ? `<div class="cx-col" style="gap:16px;border-top:1px solid #EBEBEB;padding-top:20px"><div class="cx-col"><h3 class="t-h5">Pencairan Semester</h3><span class="t-sm">Target dan pencairan semester toko dibagi dengan rasio ini.</span></div>
+            <div class="cx-grid3" style="align-items:start"><label class="cx-field"><span class="cx-label">Rasio S1 · Jan – Jun</span><div class="cx-suffix"><input class="cx-in ${bad ? 'bad' : ''}" data-k="r1" data-chg="ratio" data-f="s1" inputmode="decimal" value="${nv(r1)}"><span>%</span></div></label>
+              <label class="cx-field"><span class="cx-label">Rasio S2 · Jul – Des</span><div class="cx-suffix"><input class="cx-in ${bad ? 'bad' : ''}" data-k="r2" data-chg="ratio" data-f="s2" inputmode="decimal" value="${nv(r2)}"><span>%</span></div></label></div>
+            ${bad ? '<span class="cx-err">S1 dan S2 harus di antara 0 dan 100%, jumlahnya 100%.</span>' : `<span class="cx-help">S1 ${nv(r1)}% : S2 ${nv(r2)}%. Isi salah satu, sisi lain menyesuaikan otomatis.</span>`}</div>` : ''}
+        </fieldset>`;
     },
     on: () => ({ tg: (S, el) => { S.s[el.dataset.f] = !S.s[el.dataset.f]; }, num: (S, el) => { S.s[el.dataset.f] = numOrNull(el.value); },
       ratio: (S, el) => { const v = numOrNull(el.value); S.s.ratio_s1 = v === null ? null : el.dataset.f === 's1' ? v : 100 - v; } }),
@@ -127,55 +128,86 @@
 
   // ---- Matriks Kelas
   TAB.matrix = {
-    init: (p, ch) => ({ m: clone(ch.matrix), g: (L.groupsOf(p)[0] || {}).id, dlg: null, imp: null }),
+    init: (p, ch) => ({ m: clone(ch.matrix), g: (L.groupsOf(p)[0] || {}).id, dlg: null, imp: null, f: null, at: null }),
     data: (S) => S.m,
     html: (S, p, ch, ro) => {
       const FRon = L.FR(p); const s = ch.settings; const g = L.groupsOf(p).find((x) => x.id === S.g) || L.groupsOf(p)[0];
       if (!g) return '<span class="t-sm">Program belum punya group brand.</span>';
       const cls = S.m[g.id] || [];
       const errs = L.matrixErrors(p, Object.assign({}, ch, { matrix: S.m }));
-      // satu kartu per kelas: data kelas di atas, tabel tier di bawah — kelas & tier bisa ditambah/dihapus langsung
-      const pctCell = (ci, ti, f, v, lbl) => `<td><div class="cx-suffix" style="width:96px"><input class="cx-in sm" data-k="${f}${ci}_${ti}" data-inp="mTier" data-f="${f}" data-c="${ci}" data-t="${ti}" inputmode="decimal" value="${nv(v)}" aria-label="${lbl} kelas ${ci + 1} tier ${ti + 1}"><span>%</span></div></td>`;
-      const rows = cls.map((k, ci) => `<div class="cx-sub" style="gap:14px">
-          <div class="cx-between" style="align-items:flex-end;flex-wrap:nowrap"><div class="cx-row" style="align-items:flex-end;gap:12px">
-            ${field('Kelas', `<input class="cx-in md" style="width:64px;font-weight:700" data-k="c${ci}" data-inp="mCode" data-c="${ci}" value="${esc(k.code)}">`)}
-            ${field('Baseline min (Rp)', `<input class="cx-in md" style="width:160px" data-k="bmin${ci}" data-inp="mRp" data-f="bmin" data-c="${ci}" inputmode="numeric" value="${rpTxt(k.bmin)}">`)}
-            ${field('Baseline maks (Rp)', `<input class="cx-in md" style="width:160px" data-k="bmax${ci}" data-inp="mRp" data-f="bmax" data-c="${ci}" inputmode="numeric" value="${rpTxt(k.bmax)}" placeholder="Tanpa batas atas">`)}
-            ${FRon ? field('Fixed rebate', `<div class="cx-suffix" style="width:110px"><input class="cx-in md" data-k="fr${ci}" data-inp="mNum" data-f="fr" data-c="${ci}" inputmode="decimal" value="${nv(k.fr)}"><span>%</span></div>`) : ''}</div>
-            <button type="button" class="cx-link red" style="white-space:nowrap;padding-bottom:8px" data-on="mClsDel" data-c="${ci}">Hapus Kelas</button></div>
-          <div class="cx-table"><table class="sm"><thead><tr><th>Tier</th><th>Growth dari</th><th>Growth s/d</th>${s.semester ? '<th>Semester</th>' : ''}${s.yearly ? '<th>Yearly</th>' : ''}<th>Total maks</th><th></th></tr></thead><tbody>
-            ${k.tiers.map((t, ti) => { const nx = k.tiers[ti + 1]; const tot = (s.semester ? t.sem || 0 : 0) + (s.yearly ? t.yr || 0 : 0) + (FRon ? k.fr || 0 : 0);
-              return `<tr><td class="t-strong">${ti + 1}</td>${pctCell(ci, ti, 'g', t.g, 'Growth dari')}<td>${nx ? `&lt; ${nv(nx.g)}%` : 'Tanpa batas'}</td>
-                ${s.semester ? pctCell(ci, ti, 'sem', t.sem, 'Semester') : ''}${s.yearly ? pctCell(ci, ti, 'yr', t.yr, 'Yearly') : ''}<td class="t-strong">${fp(tot)}%</td>
-                <td style="width:40px">${k.tiers.length > 1 ? `<button type="button" class="cx-icon-btn" aria-label="Hapus tier ${ti + 1} kelas ${esc(k.code)}" data-on="mTierDel" data-c="${ci}" data-t="${ti}">${ico.x}</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
-          <button type="button" class="cx-link" style="align-self:flex-start" data-on="mTierAdd" data-c="${ci}">+ Tambah Tier</button></div>`).join('');
-      return `<div class="cx-col"><h2 class="t-h4">Matriks Kelas</h2><span class="t-sm">Kelas toko dan tier rebate per group brand. Baseline dalam Rp, rata-rata per bulan.</span></div>
-        <div class="cx-row">${errs.length ? tag(`${errs.length} masalah`, 'err') : tag('Matriks valid', 'ok')}<button class="cx-btn cx-s" type="button" data-on="tpl">Unduh Template</button><button class="cx-btn cx-s" type="button" data-on="openImp" ${ro ? 'disabled' : ''}>Impor Excel</button></div>
-        <div class="cx-tabs" role="tablist" aria-label="Group brand">${L.groupsOf(p).map((x) => `<button type="button" role="tab" class="cx-tab sm ${x.id === g.id ? 'on' : ''}" style="padding:10px 20px" aria-selected="${x.id === g.id}" data-on="mGroup" data-g="${x.id}">${esc(x.name)}</button>`).join('')}</div>
-        <fieldset ${ro ? 'disabled' : ''} class="cx-col" style="gap:12px;border:0;padding:0;margin:0">
-          <div class="cx-between"><span class="t-strong">${esc(g.name)} · ${cls.length} kelas</span><button type="button" class="cx-btn cx-s" data-on="mClsAdd">Tambah Kelas</button></div>
-          ${rows || `<div class="cx-soft" style="align-items:center;text-align:center;padding:24px"><span class="t-strong">Belum ada kelas untuk ${esc(g.name)}</span><span class="t-sm">Klik Tambah Kelas untuk mengisi langsung, atau Impor Excel.</span></div>`}</fieldset>
-        <span class="t-sm">Isi langsung di sini atau lewat Impor Excel. Growth s/d dan Total maks dihitung otomatis. Growth dari harus naik pada tiap tier, dan batas baseline antar kelas tidak boleh tumpang tindih atau bercelah.</span>
-        ${errs.length ? `<div class="cx-alert err"><span class="ic">!</span><div><b>Matriks belum valid</b><ul>${errs.slice(0, 8).map((e) => `<li>${esc(e)}</li>`).join('')}${errs.length > 8 ? `<li>dan ${errs.length - 8} lainnya</li>` : ''}</ul></div></div>` : ''}
-        ${S.dlg === 'imp' ? importDlg(S, p, ch) : ''}`;
+      const gErrs = errs.filter((e) => e.startsWith(g.name));
+      // mengikuti mockup S10: satu tabel per group brand (baris per tier), aksi + tambah tier / hapus kelas / hapus tier
+      const inp = (w, attrs, v, lbl, bad) => (ro ? `<span class="t-body">${esc(v) || '—'}</span>` : `<input class="cx-in sm ${bad ? 'bad' : ''}" style="width:${w}px" ${attrs} value="${esc(v)}" aria-label="${lbl}">`);
+      const rows = cls.flatMap((k, ci) => k.tiers.map((t, ti) => {
+        const first = ti === 0; const last = ti === k.tiers.length - 1; const nx = k.tiers[ti + 1];
+        const tot = (s.semester ? t.sem || 0 : 0) + (s.yearly ? t.yr || 0 : 0) + (FRon ? k.fr || 0 : 0);
+        const badG = ti > 0 && isFinite(t.g) && t.g <= k.tiers[ti - 1].g;
+        return `<tr>
+          <td class="t-strong">${first ? esc(k.code) : ''}</td>
+          <td>${first ? inp(116, `data-k="bmin${ci}" data-chg="mRp" data-f="bmin" data-c="${ci}" inputmode="numeric"`, rpTxt(k.bmin), `Baseline minimum kelas ${esc(k.code)}`, !isFinite(k.bmin) || k.bmin === null) : ''}</td>
+          <td>${first ? (k.bmax === null && ci === cls.length - 1 ? '<span class="t-body">Tanpa batas atas</span>' : inp(116, `data-k="bmax${ci}" data-chg="mRp" data-f="bmax" data-c="${ci}" inputmode="numeric"`, rpTxt(k.bmax), `Baseline maksimum kelas ${esc(k.code)}`, false)) : ''}</td>
+          ${FRon ? `<td>${first ? inp(80, `data-k="fr${ci}" data-chg="mNum" data-f="fr" data-c="${ci}" inputmode="decimal"`, nv(k.fr), `Fixed rebate persen kelas ${esc(k.code)}`, !isFinite(k.fr) || k.fr === null) : ''}</td>` : ''}
+          <td class="t-strong">${ti + 1}</td>
+          <td>${inp(80, `data-k="g${ci}_${ti}" data-chg="mTier" data-f="g" data-c="${ci}" data-t="${ti}" inputmode="decimal"`, nv(t.g), `Growth dari persen kelas ${esc(k.code)} tier ${ti + 1}`, badG)}</td>
+          <td><span class="t-strong" style="color:#445560">${nx ? nv(nx.g) : 'Tanpa batas'}</span></td>
+          ${s.semester ? `<td>${inp(80, `data-k="s${ci}_${ti}" data-chg="mTier" data-f="sem" data-c="${ci}" data-t="${ti}" inputmode="decimal"`, nv(t.sem), `Semester persen kelas ${esc(k.code)} tier ${ti + 1}`, false)}</td>` : ''}
+          ${s.yearly ? `<td>${inp(80, `data-k="y${ci}_${ti}" data-chg="mTier" data-f="yr" data-c="${ci}" data-t="${ti}" inputmode="decimal"`, nv(t.yr), `Yearly persen kelas ${esc(k.code)} tier ${ti + 1}`, false)}</td>` : ''}
+          <td><span class="t-strong" style="color:#445560">${fp(tot)}</span></td>
+          ${ro ? '' : `<td><div class="cx-row" style="gap:4px;flex-wrap:nowrap">${last ? `<button type="button" class="cx-icon-btn" aria-label="Tambah tier pada Kelas ${esc(k.code)}" data-on="mTierOpen" data-c="${ci}">${ico.plus}</button>` : '<span style="display:inline-block;width:26px"></span>'}
+            ${first ? `<button type="button" class="cx-icon-btn red" aria-label="Hapus Kelas ${esc(k.code)} beserta semua tier" data-on="mClsAsk" data-c="${ci}">${ico.trash}</button>` : `<button type="button" class="cx-icon-btn red" aria-label="Hapus tier ${ti + 1} Kelas ${esc(k.code)}" data-on="mTierAsk" data-c="${ci}" data-t="${ti}">${ico.trash}</button>`}</div></td>`}
+        </tr>`; })).join('');
+      const head = `<tr><th>Kelas</th><th>Baseline min</th><th>Baseline maks</th>${FRon ? '<th>Fixed rebate %</th>' : ''}<th>Tier</th><th>Growth dari %</th><th>Growth s/d %</th>${s.semester ? '<th>Semester %</th>' : ''}${s.yearly ? '<th>Yearly %</th>' : ''}<th>Total maks %</th>${ro ? '' : '<th>Aksi</th>'}</tr>`;
+      // dialog
+      let dlg = '';
+      const F = S.f; const fin = (lbl, key, ph, extra = '') => `<label class="cx-field"><span class="cx-label">${lbl}</span><input class="cx-in" data-k="f_${key}" data-inp="fIn" data-f="${key}" placeholder="${ph}" value="${esc(F && F[key] !== undefined ? F[key] : '')}" ${extra}></label>`;
+      const tierIn = (i) => `<div class="cx-grid3" style="align-items:start">${['g', 'sem', 'yr'].map((f, j) => `<label class="cx-field"><span class="cx-label">${['Growth dari %', 'Semester %', 'Yearly %'][j]}</span><input class="cx-in" data-k="ft${i}${f}" data-inp="fTier" data-i="${i}" data-f="${f}" placeholder="${j ? '0,00' : '0'}" value="${esc(F.tiers[i][f])}"></label>`).join('')}</div>`;
+      if (S.dlg === 'addCls') dlg = modal('Tambah Kelas', `<div class="cx-col" style="gap:20px"><div style="display:grid;grid-template-columns:repeat(${FRon ? 4 : 3},minmax(0,1fr));gap:16px;align-items:start">
+          ${fin('Kelas', 'code', 'Contoh: ' + String.fromCharCode(65 + cls.length))}${fin('Baseline min (Rp)', 'bmin', '0', 'inputmode="numeric"')}${fin('Baseline maks (Rp)', 'bmax', 'Opsional', 'inputmode="numeric"')}${FRon ? fin('Fixed rebate %', 'fr', '0,00', 'inputmode="decimal"') : ''}</div>
+          <div class="cx-col" style="gap:12px;border-top:1px solid #EBEBEB;padding-top:16px">${F.tiers.map((t, i) => `<h3 class="t-h5">Tier ${i + 1}</h3>${tierIn(i)}`).join('')}
+            <div><button type="button" class="cx-btn cx-t sm" data-on="fTierAdd">Tambah Tier</button></div></div>${F.err ? `<span class="cx-err">${esc(F.err)}</span>` : ''}</div>`,
+        `<button type="button" class="cx-btn cx-t" data-on="closeDlg">Batal</button><button type="button" class="cx-btn cx-p" data-on="mClsAdd">Tambah Kelas</button>`, 'l');
+      if (S.dlg === 'addTier') { const k = cls[S.at.c]; dlg = modal(`Tambah Tier ke Kelas ${k.code}`, `<div class="cx-col" style="gap:12px"><h3 class="t-h5">Tier ${k.tiers.length + 1}</h3>${tierIn(0)}${F.err ? `<span class="cx-err">${esc(F.err)}</span>` : ''}</div>`,
+        `<button type="button" class="cx-btn cx-t" data-on="closeDlg">Batal</button><button type="button" class="cx-btn cx-p" data-on="mTierAdd">Tambah Tier</button>`); }
+      if (S.dlg === 'delCls') { const k = cls[S.at.c]; dlg = modal(`Hapus Kelas ${k.code}?`, `<span class="t-body">Kelas ${esc(k.code)} beserta ${k.tiers.length} tier-nya dihapus dari matriks ${esc(g.name)}. Perubahan baru tersimpan setelah Anda menekan Simpan Matriks Kelas.</span>`,
+        `<button type="button" class="cx-btn cx-t" data-on="closeDlg">Batal</button><button type="button" class="cx-btn cx-danger-p" data-on="mClsDel">Hapus Kelas</button>`); }
+      if (S.dlg === 'delTier') { const k = cls[S.at.c]; dlg = modal(`Hapus tier ${S.at.t + 1} Kelas ${k.code}?`, `<span class="t-body">Tier ${S.at.t + 1} dihapus dari Kelas ${esc(k.code)} matriks ${esc(g.name)}. Perubahan baru tersimpan setelah Anda menekan Simpan Matriks Kelas.</span>`,
+        `<button type="button" class="cx-btn cx-t" data-on="closeDlg">Batal</button><button type="button" class="cx-btn cx-danger-p" data-on="mTierDel">Hapus Tier</button>`); }
+      return `<div class="cx-between" style="align-items:flex-start"><div class="cx-col"><div class="cx-row" style="gap:12px"><h2 class="t-h4">Matriks Kelas</h2>${errs.length ? tag('Matriks tidak valid', 'err') : tag('Matriks valid', 'ok')}</div>
+          <span class="t-sm">Kelas toko dan tier rebate per group brand. Baseline dalam Rp, rata-rata per bulan.</span></div>
+          <div class="cx-row"><button class="cx-btn cx-s" type="button" data-on="tpl">Unduh Template</button><button class="cx-btn cx-s" type="button" data-on="openImp" ${ro ? 'disabled' : ''}>Impor Excel</button></div></div>
+        ${errs.length ? `<div class="cx-alert err"><span class="ic">!</span><div><b>${gErrs.length ? `${gErrs.length} masalah pada matriks ${esc(g.name)}` : `${errs.length} masalah pada matriks`}</b>${esc((gErrs.length ? gErrs : errs).slice(0, 4).map((e) => e.replace(g.name + ' ', '').replace(g.name + ': ', '')).join('. '))}${(gErrs.length || errs.length) > 4 ? ' …' : ''}.</div></div>` : ''}
+        ${!FRon ? '<div class="cx-alert neutral"><span class="ic">i</span><div><b>Program ini tanpa fixed rebate</b>Kolom fixed rebate % tidak ditampilkan dan tidak ada di template impor. Total maksimum = semester % + yearly %.</div></div>' : ''}
+        <div class="cx-tabs" role="tablist" aria-label="Group brand">${L.groupsOf(p).map((x) => { const n = errs.filter((e) => e.startsWith(x.name)).length; return `<button type="button" role="tab" class="cx-tab ${x.id === g.id ? 'on' : ''}" aria-selected="${x.id === g.id}" data-on="mGroup" data-g="${x.id}">${esc(x.name)}${n ? ` <span class="cx-badge">${n}</span>` : ''}</button>`; }).join('')}</div>
+        <div class="cx-table mtx" data-keep-scroll><table><thead>${head}</thead><tbody>${rows || `<tr><td colspan="12" class="t-sm" style="text-align:center;padding:24px">Belum ada kelas untuk ${esc(g.name)}. Tambah kelas atau impor Excel.</td></tr>`}</tbody></table></div>
+        ${ro ? '' : `<div><button type="button" class="cx-btn cx-s sm" data-on="mClsOpen">${ico.plus}Tambah Kelas</button></div>`}
+        <span class="t-sm">Growth s/d (sampai dengan) dan Total maks dihitung otomatis. Growth dari harus naik pada tiap tier, dan batas baseline tidak boleh tumpang tindih atau bercelah.</span>
+        ${S.dlg === 'imp' ? importDlg(S, p, ch) : dlg}`;
     },
     on: (p, ch) => {
       const K = (S, el) => S.m[S.g][Number(el.dataset.c)];
+      const blankT = () => ({ g: '', sem: '', yr: '' });
       return {
         mGroup: (S, el) => { S.g = el.dataset.g; },
-        mCode: (S, el) => { K(S, el).code = el.value.trim().toUpperCase(); },
         mRp: (S, el) => { const n = L.rpNum(el.value); K(S, el)[el.dataset.f] = n ? n / 1e6 : null; },
         mNum: (S, el) => { K(S, el)[el.dataset.f] = numOrNull(el.value); },
         mTier: (S, el) => { K(S, el).tiers[Number(el.dataset.t)][el.dataset.f] = numOrNull(el.value); },
-        mClsAdd: (S) => {
-          const cls = S.m[S.g] = S.m[S.g] || []; const last = cls[cls.length - 1];
-          if (last && last.bmax === null) last.bmax = last.bmin !== null ? last.bmin * 2 : null;
-          cls.push({ code: String.fromCharCode(65 + cls.length), bmin: last ? last.bmax : null, bmax: null, fr: last ? last.fr : null,
-            tiers: last ? clone(last.tiers) : [{ g: 20, sem: 0.5, yr: 1 }, { g: 25, sem: 0.75, yr: 1.25 }] });
-        },
-        mClsDel: (S, el) => { S.m[S.g].splice(Number(el.dataset.c), 1); },
-        mTierAdd: (S, el) => { const k = K(S, el); const t = k.tiers[k.tiers.length - 1] || { g: 15, sem: 0.25, yr: 0.75 }; k.tiers.push({ g: (t.g || 0) + 5, sem: t.sem, yr: t.yr }); },
-        mTierDel: (S, el) => { K(S, el).tiers.splice(Number(el.dataset.t), 1); },
+        fIn: (S, el) => { S.f[el.dataset.f] = el.value; },
+        fTier: (S, el) => { S.f.tiers[Number(el.dataset.i)][el.dataset.f] = el.value; },
+        fTierAdd: (S) => { S.f.tiers.push(blankT()); },
+        mClsOpen: (S) => { const cls = S.m[S.g] || []; const last = cls[cls.length - 1]; S.f = { code: '', bmin: last && last.bmax !== null ? rpTxt(last.bmax) : '', bmax: '', fr: '', tiers: [blankT()] }; S.dlg = 'addCls'; },
+        mClsAdd: (S) => { const f = S.f; const code = String(f.code || '').trim().toUpperCase(); const bmin = L.rpNum(f.bmin);
+          const tiers = f.tiers.map((t) => ({ g: numOrNull(t.g), sem: numOrNull(t.sem), yr: numOrNull(t.yr) })).filter((t) => t.g !== null);
+          if (!code || !bmin || !tiers.length) { f.err = 'Isi kelas, baseline min, dan minimal satu tier (growth dari).'; return; }
+          const cls = S.m[S.g] = S.m[S.g] || []; const last = cls[cls.length - 1]; if (last && last.bmax === null) last.bmax = bmin / 1e6;
+          cls.push({ code, bmin: bmin / 1e6, bmax: L.rpNum(f.bmax) ? L.rpNum(f.bmax) / 1e6 : null, fr: numOrNull(f.fr), tiers });
+          cls.sort((a, b) => (a.bmin || 0) - (b.bmin || 0)); S.dlg = null; S.f = null; },
+        mTierOpen: (S, el) => { S.at = { c: Number(el.dataset.c) }; S.f = { tiers: [blankT()] }; S.dlg = 'addTier'; },
+        mTierAdd: (S) => { const t = S.f.tiers[0]; const g = numOrNull(t.g); if (g === null) { S.f.err = 'Growth dari wajib diisi.'; return; }
+          S.m[S.g][S.at.c].tiers.push({ g, sem: numOrNull(t.sem), yr: numOrNull(t.yr) }); S.dlg = null; S.f = null; },
+        mClsAsk: (S, el) => { S.at = { c: Number(el.dataset.c) }; S.dlg = 'delCls'; },
+        mTierAsk: (S, el) => { S.at = { c: Number(el.dataset.c), t: Number(el.dataset.t) }; S.dlg = 'delTier'; },
+        mClsDel: (S) => { S.m[S.g].splice(S.at.c, 1); S.dlg = null; },
+        mTierDel: (S) => { S.m[S.g][S.at.c].tiers.splice(S.at.t, 1); S.dlg = null; },
         tpl: () => {
           const s = ch.settings; const rows = [['Group brand', 'Kelas', 'Baseline min (Rp)', 'Baseline maks (Rp)', 'Fixed rebate %', 'Tier', 'Growth dari %', 'Semester %', 'Yearly %']];
           for (const g of L.groupsOf(p)) for (const k of (ch.matrix[g.id] || [])) k.tiers.forEach((t, i) => rows.push([g.name, k.code, Math.round(k.bmin * 1e6), k.bmax === null ? '' : Math.round(k.bmax * 1e6), L.FR(p) ? k.fr : '', i + 1, t.g, s.semester ? t.sem : '', s.yearly ? t.yr : '']));
@@ -237,17 +269,31 @@
   }
 
   // ---- Fixed Rebate Detail
+  // master pilihan (mockup S11): objek sewa dipilih dari master; jenis aktivitas boleh ditambah baru
+  const RENT_MASTER = ['Backwall', 'Clipstrip', 'End gondola (non category)', 'End gondola face care', 'End gondola shampoo', 'Floor Display', 'Floor standing unit (FSU)', 'Gate', 'Island counter', 'Meja Kasir', 'Neon sign', 'Pilar', 'Regular shelving face care', 'Regular shelving shampoo', 'Shop sign/ board', 'Vitrin + backwall', 'Vitrin + Backwall + Regular Shelving', 'Vitrin/ etalase', 'Wing gondola'];
+  const ACT_MASTER = ['Social Buzz', 'CRM', 'Relevant Beauty Lifestyle', 'Beauty class', 'In-store event', 'Sampling'];
   TAB.fr = {
-    init: (p, ch) => ({ f: clone(ch.fr), draft: { rent: '', act: '' } }),
+    init: (p, ch) => ({ f: clone(ch.fr), open: null, q: '' }),
     data: (S) => S.f,
     html: (S, p, ch, ro) => {
-      const meta = [['rent', 'Visibility Rent', 'Objek sewa, nilai (Rp), dan periode. Nilai selalu wajib.', 'Objek sewa', 'Nama objek sewa baru'], ['act', 'Aktivitas', 'Jenis aktivitas dan periode. CBD memilih bernilai (Rp) atau hanya teks.', 'Jenis aktivitas', 'Nama jenis aktivitas baru']];
+      const meta = [['rent', 'Visibility Rent', 'Objek sewa, nilai (Rp), dan periode. Nilai selalu wajib.', 'Objek sewa', RENT_MASTER, false, 'Cari dan pilih objek sewa', 'Cari objek sewa', 'Tidak ada objek sewa yang cocok.'],
+        ['act', 'Aktivitas', 'Jenis aktivitas dan periode. CBD memilih bernilai (Rp) atau hanya teks.', 'Jenis aktivitas', ACT_MASTER, true, 'Cari, pilih, atau tambah jenis aktivitas', 'Cari atau ketik jenis aktivitas baru', 'Tidak ada jenis aktivitas yang cocok.']];
       const head = (k, title, desc) => `<div class="cx-between" style="align-items:flex-start;flex-wrap:nowrap"><div class="cx-col"><h3 class="t-h5">${title}</h3><span class="t-sm">${desc}</span></div>
         <div class="cx-row" style="flex-wrap:nowrap;gap:12px"><span class="t-strong">Tampil</span>${sw(S.f[k].on, `data-on="frTg" data-key="${k}" aria-label="Tampilkan ${title} di form pendaftaran"`)}</div></div>`;
-      const cards = meta.map(([k, title, desc, lbl, add]) => { const x = S.f[k];
+      const cards = meta.map(([k, title, desc, lbl, master, allowNew, trigger, search, noMatch]) => { const x = S.f[k];
+        const options = master.concat(x.items.filter((it) => !master.includes(it)));
+        const open = S.open === k && !ro; const raw = S.q.trim(); const q = raw.toLowerCase();
+        const found = options.filter((o) => !q || o.toLowerCase().includes(q));
+        const canAdd = allowNew && raw && !options.some((o) => o.toLowerCase() === q);
+        const pick = `<div class="cx-pick">${open ? '<div class="cx-pick-bg" data-on="frClose"></div>' : ''}
+          <button type="button" class="cx-pick-btn" aria-haspopup="listbox" aria-expanded="${open}" data-on="frOpen" data-key="${k}"><span class="ic">${ICO_SEARCH}</span><span class="tx">${trigger}</span><span class="ic">${open ? ICO_UP : ICO_DOWN}</span></button>
+          ${open ? `<div class="cx-pick-pop"><input class="cx-in md" data-k="frq" data-inp="frQ" placeholder="${search}" aria-label="${search}" value="${esc(S.q)}">
+            <span class="t-sm" style="padding:0 4px">${x.items.length} dari ${options.length} dipilih</span>
+            <div role="listbox" aria-multiselectable="true" aria-label="${lbl}" class="cx-pick-list">${found.map((o) => `<div class="cx-pick-opt" role="option" aria-selected="${x.items.includes(o)}" tabindex="0" data-on="frPick" data-key="${k}" data-v="${esc(o)}"><input type="checkbox" tabindex="-1" ${x.items.includes(o) ? 'checked' : ''} style="pointer-events:none"><span class="t-body">${esc(o)}</span></div>`).join('')}
+              ${!found.length && !canAdd ? `<span class="t-sm" style="padding:12px 10px">${noMatch}</span>` : ''}
+              ${canAdd ? `<button type="button" class="cx-pick-opt add" data-on="frAdd" data-key="${k}">${ico.plus}<span class="t-body" style="font-weight:700;color:#304DDE">Tambah "${esc(raw)}" sebagai jenis aktivitas baru</span></button>` : ''}</div></div>` : ''}</div>`;
         return `<div class="cx-sub" style="gap:16px">${head(k, title, desc)}
-          ${x.on ? `<span class="t-strong">${lbl} · ${x.items.length} pilihan</span><div class="cx-row" style="gap:8px">${x.items.map((it, j) => `<span class="cx-pill sq">${esc(it)}<button type="button" aria-label="Hapus ${esc(it)}" data-on="frDel" data-key="${k}" data-j="${j}">${ico.x}</button></span>`).join('')}</div>
-            <div class="cx-row" style="flex-wrap:nowrap"><input class="cx-in md" style="max-width:420px" data-k="${k}new" data-inp="frDraft" data-key="${k}" value="${esc(S.draft[k])}" placeholder="${add}" aria-label="${add}"><button type="button" class="cx-btn cx-t" data-on="frAdd" data-key="${k}" ${S.draft[k].trim() ? '' : 'disabled'}>Tambah</button></div>`
+          ${x.on ? `<span class="t-strong">${lbl} · ${x.items.length} pilihan</span><div class="cx-row" style="gap:8px">${x.items.map((it, j) => `<span class="cx-pill sq">${esc(it)}<button type="button" aria-label="Hapus ${esc(it)}" data-on="frDel" data-key="${k}" data-j="${j}">${ico.x}</button></span>`).join('')}</div>${ro ? '' : pick}`
           : '<span class="t-sm">Tidak tampil di form pendaftaran. Daftar pilihan tetap tersimpan.</span>'}</div>`; }).join('');
       return `<div class="cx-col"><h2 class="t-h4">Fixed Rebate Detail · ${esc(L.frName(p))}</h2><span class="t-sm">Bagian dan pilihan yang tampil di form pendaftaran CBD. Nilai Visibility Rent selalu wajib diisi CBD.</span></div>
         <fieldset ${ro ? 'disabled' : ''} class="cx-col" style="gap:16px;border:0;padding:0;margin:0">${cards}<div class="cx-sub">${head('oth', 'Lainnya', 'Baris bebas yang diisi CBD, bernilai (Rp) atau hanya teks.')}</div></fieldset>`;
@@ -255,8 +301,11 @@
     on: () => ({
       frTg: (S, el) => { S.f[el.dataset.key].on = !S.f[el.dataset.key].on; },
       frDel: (S, el) => { S.f[el.dataset.key].items.splice(Number(el.dataset.j), 1); },
-      frDraft: (S, el) => { const was = !!S.draft[el.dataset.key].trim(); S.draft[el.dataset.key] = el.value; return was !== !!el.value.trim(); },
-      frAdd: (S, el) => { const k = el.dataset.key; const v = S.draft[k].trim(); if (v && !S.f[k].items.some((x) => x.toLowerCase() === v.toLowerCase())) { S.f[k].items.push(v); S.draft[k] = ''; } },
+      frOpen: (S, el) => { S.open = S.open === el.dataset.key ? null : el.dataset.key; S.q = ''; },
+      frClose: (S) => { S.open = null; S.q = ''; },
+      frQ: (S, el) => { S.q = el.value; return true; },
+      frPick: (S, el) => { const it = S.f[el.dataset.key].items; const v = el.dataset.v; const i = it.indexOf(v); if (i >= 0) it.splice(i, 1); else it.push(v); },
+      frAdd: (S, el) => { const k = el.dataset.key; const v = S.q.trim(); if (v && !S.f[k].items.some((x) => x.toLowerCase() === v.toLowerCase())) { S.f[k].items.push(v); S.q = ''; } },
     }),
     save: (S) => { const e = []; for (const k of ['rent', 'act']) if (S.f[k].on && !S.f[k].items.length) e.push(`${k === 'rent' ? 'Visibility Rent' : 'Aktivitas'}: tambahkan minimal satu pilihan.`); return e; },
     note: (S, p, ch) => { const d = []; const nm = { rent: 'Visibility Rent', act: 'Aktivitas', oth: 'Lainnya' };
@@ -345,8 +394,7 @@
     const frParts = [ch.fr.rent.on && `Visibility Rent ${ch.fr.rent.items.length} pilihan`, ch.fr.act.on && `Aktivitas ${ch.fr.act.items.length} pilihan`, ch.fr.oth.on && 'Lainnya'].filter(Boolean);
     const req = ch.mou.docs.filter((d) => d.req);
     return {
-      settings: [`${mech.length ? mech.map((x, i) => (i ? x : x[0].toUpperCase() + x.slice(1))).join(' dan ') + ' aktif' : 'Tanpa semester dan yearly'}${s.semester ? `, rasio S1 ${nv(L.ratioOf(ch).s1)}% : S2 ${nv(L.ratioOf(ch).s2)}%` : ''}`,
-        `${mech.length ? 'Rebate ' + mech.join(' dan ') + ' aktif' : 'Rebate semester dan yearly nonaktif'}${L.FR(p) ? `; fixed rebate ${L.frName(p)} aktif` : ''}`],
+      settings: (() => { const r = L.ratioOf(ch); const mins = [s.min_yearly, s.min_fr, s.min_sem].some((x) => x !== null && x !== undefined && isFinite(x)); const t = `${s.semester ? `Rasio pencairan semester ${nv(r.s1)} : ${nv(r.s2)}` : 'Tanpa rebate semester'}, batas minimum rate ${mins ? 'terisi' : 'kosong'}`; return [t, t.replace(', batas', '; batas')]; })(),
       matrix: [`${gs.length} group brand, ${clsN.length === 1 ? clsN[0] : clsN.join('–')} kelas dan ${tierN.length === 1 ? tierN[0] : tierN.join('–')} tier per kelas`, `${gs.map((g) => g.name).join(', ')}: ${clsN.length === 1 ? clsN[0] : clsN.join('–')} kelas per group brand`],
       fr: [frParts.join(', ') || 'Semua bagian disembunyikan', frParts.length ? [ch.fr.rent.on && 'Visibility Rent', ch.fr.act.on && 'Aktivitas', ch.fr.oth.on && 'Lainnya'].filter(Boolean).join(', ') + ' tampil' : 'Tidak ada bagian yang tampil'],
       approval: [routeTxt(ch.layers.REGISTRATION), (ch.layers.REGISTRATION || []).map((l) => `${L.ROLES[l.role] || l.role}${l.rule === 'IF' ? ' (jika kondisi terpenuhi)' : ''}`).join(' lalu ') || '—'],
@@ -369,7 +417,7 @@
             <div class="cx-col" style="flex:1"><span class="t-strong">${esc(t.label)}</span><span class="t-sm">${esc(sm[t.k][0])}</span></div>${t.ok ? tag('Lengkap', 'ok') : tag('Belum lengkap', 'warn')}
             <a class="cx-btn cx-t sm" href="#/setup/${p.id}/ch/${ch.id}/${t.k}">${locked && t.k !== 'mou' ? 'Lihat' : t.ok ? 'Ubah' : 'Lengkapi'}</a></div>`).join('')}</div>
           <div class="cx-sub" style="gap:0"><h3 class="t-h5" style="padding-bottom:16px">Ringkasan Setup</h3>
-            ${[['Mekanisme', sm.settings[1]], ['Matriks Kelas', sm.matrix[1]], L.FR(p) && ['Fixed Rebate Detail', sm.fr[1]], ['Layer Approval', sm.approval[1]], ['MOU dan Dokumen', sm.mou[1]], ['Reviewer dokumen', REVIEWERS[reviewerOf(ch)]]].filter(Boolean)
+            ${[['Pengaturan', sm.settings[1]], ['Matriks Kelas', sm.matrix[1]], L.FR(p) && ['Fixed Rebate Detail', sm.fr[1]], ['Layer Approval', sm.approval[1]], ['MOU dan Dokumen', sm.mou[1]], ['Reviewer dokumen', REVIEWERS[reviewerOf(ch)]]].filter(Boolean)
               .map(([k, v]) => `<div class="cx-kv"><span class="t-sm-b">${k}</span><span class="t-body">${esc(v)}</span></div>`).join('')}</div></div>`;
     },
     side: (S, p, ch) => {
@@ -422,10 +470,11 @@
     if (k === 'payout-review') return ch.pay_status === 'PUBLISHED' ? [true, 'Dipublikasikan'] : [false, payReady(ch) ? 'Siap' : 'Belum siap'];
     const ok = L.tabDone(p, ch, k); return [ok, ok ? 'Lengkap' : 'Belum lengkap'];
   }
+  const simReady = (p, ch) => L.tabsOf(p).filter(([k]) => k !== 'mou').every(([k]) => L.tabDone(p, ch, k));
   function chHead(p, ch) {
     const closed = L.programClosed(p);
     return X.head({ back: `#/setup/${p.id}`, title: esc(chName(ch)), tagHtml: X.statusTag(L.channelStatus(p, ch)), sub: `${esc(p.name)} · ${esc(p.code)}`,
-      actions: `<a class="cx-btn cx-s" href="#/setup/${p.id}/ch/${ch.id}/simulate">Simulasi</a>${closed ? '' : '<button type="button" class="cx-btn cx-s" data-on="openCopy">Salin Pengaturan</button>'}` });
+      actions: `${simReady(p, ch) ? `<a class="cx-btn cx-s" href="#/setup/${p.id}/ch/${ch.id}/simulate" title="Coba setup dengan toko contoh">Simulasi</a>` : '<span title="Lengkapi semua langkah setup (kecuali MOU dan Dokumen) untuk membuka Simulasi" style="display:inline-flex"><button type="button" class="cx-btn cx-s" disabled>Simulasi</button></span>'}${closed ? '' : '<button type="button" class="cx-btn cx-s" data-on="openCopy">Salin Pengaturan</button>'}` });
   }
   function phasePill(p, ch, ph) {
     return `<nav class="cx-phase" aria-label="Fase channel"><a class="${ph === 'REG' ? 'on' : ''}" href="#/setup/${p.id}/ch/${ch.id}/settings">Fase Pendaftaran</a>
@@ -520,7 +569,7 @@
             '<button type="button" class="cx-btn cx-t" data-on="closeDlg">Kembali</button><button type="button" class="cx-btn cx-danger-p" data-on="doCancel">Batalkan Pendaftaran</button>');
           return `${chHead(p, ch)}${phasePill(p, ch, ph)}
             <div class="cx-layout"><div class="cx-main">${stepper(p, ch, ph, tab)}<section class="cx-card">${errs}${T.html(S, p, ch, ro)}</section>${history(ch)}</div>
-              <aside class="cx-side"><h2 class="t-h5">Langkah ${idx + 1} dari ${steps.length}: ${esc(label)}</h2>${side}</aside></div>${dlg}`;
+              <aside class="cx-side">${T.sideTop ? T.sideTop(S, p, ch, ro) + '<hr class="cx-hr">' : ''}<h2 class="t-h5">Langkah ${idx + 1} dari ${steps.length}: ${esc(label)}</h2>${side}</aside></div>${dlg}`;
         },
         on: Object.assign(on, {
           save: (S) => { if (doSave(S)) { UI.render(); return false; } },
@@ -561,79 +610,68 @@
   // ---------------------------------------------------------------- Simulasi
   // Simulasi mengikuti mockup halaman "Phase 1 TPO Initiative" layar 15 (pakai mesin hitung yang sama dengan form CBD)
   function simulatePage(p, ch) {
-    const chip = L.chip; const sw = L.sw; const fj = L.fj;
-    const name = chName(ch);
-    return L.page(`Simulasi ${name}`, (root) => {
-      const S0 = () => ({ sem: ch.settings.semester, vals: Object.fromEntries(L.groupsOf(p).map((g, i) => [g.id, { on: i < 3, b: String([231e6, 40e6, 30e6, 60e6, 80e6, 20e6][i] || 50e6), g: String([30, 20, 18, 25, 25, 25][i] || 25) }])), flags: { budget: false, tag: false, rate: false } });
+    // mockup S14: pilih toko contoh, kartu per group brand (Ikut, baseline Rp juta, growth), Hitung → hasil, pengecekan, rute approval
+    const groups = L.groupsOf(p);
+    const BASE = [231, 40, 30, 60, 80, 20]; const GROW = [30, 20, 18, 25, 25, 25];
+    const PRESET = { 'Toko menengah': 1, 'Toko kecil': 0.4, 'Toko besar': 2.5 };
+    const fill = (name) => Object.fromEntries(groups.map((g, i) => [g.id, name === 'Isi sendiri' ? { on: true, b: '', g: '' } : { on: i < 3, b: String(Math.round((BASE[i] || 50) * PRESET[name] * 10) / 10).replace('.', ','), g: String(GROW[i] || 25) }]));
+    return X.page(`Simulasi ${chName(ch)}`, (root) => {
       L.view(root, {
-        state: S0(),
+        state: { preset: 'Toko menengah', vals: fill('Toko menengah'), res: null },
         html: (S) => {
-          const FRon = L.FR(p); const set = Object.assign({}, ch.settings, { semester: ch.settings.semester && S.sem });
-          const chS = Object.assign({}, ch, { settings: set });
-          const calc = L.groupsOf(p).map((g) => { const v = S.vals[g.id]; const b = L.rpNum(v.b);
-            return L.calcUnit(p, chS, g, [], { joined: v.on, growth: v.g, g1: v.g, g2: v.g, s1: '50' }, { sales: { si: b, so: b } }); });
-          const ok = calc.filter((c) => c.joined && c.k && (!set.yearly || c.tierY >= 0) && (!set.semester || c.tierS >= 0));
-          const tot = ok.reduce((a, c) => ({ t: a.t + c.annual, r: a.r + c.totalRp, s: a.s + c.semBudget, y: a.y + c.yrRp, f: a.f + c.frBudget }), { t: 0, r: 0, s: 0, y: 0, f: 0 });
-          const cols = 'grid-template-columns: 52px 130px 150px 90px 72px 160px 180px 86px minmax(150px,1fr);';
-          const rows = calc.map((c, i) => { const v = S.vals[c.g.id]; const valid = c.base > 0 && c.gOk;
-            const note = !c.joined ? 'Tidak diikutkan' : !valid ? 'Isi baseline dan growth' : !c.k ? 'Tidak masuk kelas' : (set.yearly && c.tierY < 0) || (set.semester && c.tierS < 0) ? `Kelas ${c.k.code} · belum masuk tier` : `Kelas ${c.k.code} · Tier ${(set.yearly ? c.tierY : c.tierS) + 1}`;
-            const good = ok.includes(c);
-            const rates = good ? [set.semester ? fp(c.semV) + '%' : null, set.yearly ? fp(c.yrV) + '%' : null, FRon ? fp(c.frV) + '%' : null].filter(Boolean).join(' + ') : '—';
-            return `<div class="gr" style="${cols}${c.joined ? '' : 'opacity:.5;'}${i % 2 ? 'background:#FCFCFE;' : ''}">
-              <div class="td"><input type="checkbox" data-chg="sOn" data-g="${c.g.id}" ${v.on ? 'checked' : ''} aria-label="Ikutkan ${esc(c.g.name)}"></div><div class="td b sm">${esc(c.g.name)}</div>
-              <div class="td"><input class="cell" style="width:126px" data-k="b${c.g.id}" data-chg="sB" data-g="${c.g.id}" inputmode="numeric" value="${L.fmtThousand(v.b)}" aria-label="Baseline per bulan"></div>
-              <div class="td"><input class="cell w64" data-k="g${c.g.id}" data-chg="sG" data-g="${c.g.id}" inputmode="decimal" value="${esc(v.g)}" aria-label="Growth %"></div>
-              <div class="td">${chip(c.k ? c.k.code : '—', c.k ? 'c-blue' : 'c-grey')}</div><div class="td r">${valid && c.joined ? fr(c.annual) : '—'}</div><div class="td">${rates}</div>
-              <div class="td r b">${good ? fp(c.total) + '%' : '—'}</div><div class="td rc"><span class="b sm">${good ? fr(c.totalRp) : '—'}</span><span class="muted" style="font-size:11px">${note}</span></div></div>`; }).join('');
-          // pengecekan & rute approval
-          const checks = []; const minOk = (val, min) => !isFinite(min) || !isFinite(val) || val >= min;
-          const below = ok.filter((c) => !minOk(c.yrV, set.min_yearly) || (set.semester && !minOk(c.semV, set.min_sem)) || (FRon && !minOk(c.frV, set.min_fr)));
-          checks.push(below.length ? { tag: 'Cek', c: 'c-yellow', t: `Rate rekomendasi di bawah batas minimum Pengaturan untuk ${below.map((c) => c.g.name + ' kelas ' + c.k.code).join(', ')}.` } : { tag: 'Sesuai', c: 'c-green', t: 'Semua rate rekomendasi memenuhi batas minimum di Pengaturan.' });
-          calc.forEach((c) => { if (!c.joined) return; if (c.base > 0 && !c.k) checks.push({ tag: 'Tidak masuk', c: 'c-yellow', t: `${c.g.name}: baseline ${fr(c.base)} di bawah kelas terendah${(ch.matrix[c.g.id] || [])[0] ? ` (min ${fj(ch.matrix[c.g.id][0].bmin * 1e6)})` : ''}. Group brand ini tidak bisa didaftarkan.` });
-            else if (c.k && ((set.yearly && c.tierY < 0) || (set.semester && c.tierS < 0))) checks.push({ tag: 'Tidak masuk', c: 'c-yellow', t: `${c.g.name}: growth ${c.g0}% belum mencapai tier 1 (min ${c.k.tiers[0].g}%).` }); });
-          if (!set.semester) checks.push({ tag: 'Info', c: 'c-grey', t: `Semester rebate tidak dihitung: hasil hanya ${[set.yearly && 'yearly', FRon && 'fixed rebate'].filter(Boolean).join(' dan ')}.` });
-          if (ok.length) checks.push({ tag: 'Info', c: 'c-grey', t: `${ok.length} dari ${calc.filter((c) => c.joined).length} group brand yang diikutkan memenuhi syarat dan masuk ke MOU.` });
-          const errs = L.matrixErrors(p, ch); if (errs.length) checks.unshift({ tag: 'Matriks', c: 'c-red', t: `Matriks Kelas belum valid (${errs.length} masalah).` });
-          const facts = Object.assign(L.factsOf(p, chS, calc, []), { OUTSIDE_CLASS: calc.some((c) => c.joined && c.base > 0 && !c.k), BELOW_LOWEST_TIER: calc.some((c) => c.joined && c.k && ((set.yearly && c.tierY < 0) || (set.semester && c.tierS < 0))),
-            RATE_CHANGED: S.flags.rate, RATE_BELOW_MIN: below.length > 0, VALUE_OVER_BUDGET: FRon && S.flags.budget, TAGGING_CHANGED: S.flags.tag });
-          const rt = L.buildRoute('REGISTRATION', ch.layers.REGISTRATION, facts);
-          const path = rt.filter((r) => r.status === 'RUN').map((r) => L.ROLES[r.role] || r.role);
-          const dcols = `grid-template-columns: 160px repeat(${1 + (set.semester ? 1 : 0) + (set.yearly ? 1 : 0) + (FRon ? 1 : 0)}, minmax(0, 1fr));`;
-          const cell = (rp, pc) => `<div class="td rc"><span class="b">${rp}</span><span class="muted" style="font-size:11px">${pc}</span></div>`;
-          const pct = (v) => (tot.t ? fp(v / tot.t * 100) + '%' : '—');
-          return `<section class="card head"><div class="head-l"><a href="#/setup/${p.id}/ch/${ch.id}/settings" class="back">${L.ico.back}Kembali ke Setup</a>
-              <div class="col-f" style="gap:6px"><div class="row-f" style="gap:10px"><h1 class="h1">Simulasi ${esc(name)}</h1>${chip(ch.reg_status === 'PUBLISHED' ? 'Setup dipublikasikan' : 'Setup draft', ch.reg_status === 'PUBLISHED' ? 'c-green' : 'c-blue')}</div><span class="muted sm">${esc(p.name)}</span></div></div>
-              <div class="row-f"><button class="btn btn-s" type="button" data-on="reset">Reset</button></div></section>
-            <div class="note-b">Simulasi tidak disimpan dan tidak mengubah setup. Rate yang tampil adalah rate rekomendasi tier (batas maksimum); CBD bisa mengisi lebih rendah saat pendaftaran.</div>
-            <section class="card pad"><div class="between" style="align-items:flex-end"><h2 class="h3">Toko Contoh</h2>
-              ${ch.settings.semester ? `<div class="row-f" style="gap:10px">${sw(S.sem, 'data-on="sSem" aria-label="Sertakan semester rebate"')}<span class="sm b">Semester rebate</span></div>` : ''}</div>
-              <div class="tblbox" data-keep-scroll><div style="min-width:1080px"><div class="gr" style="${cols}"><div class="th">Ikut</div><div class="th">Group brand</div><div class="th">Baseline / bulan (Rp)</div><div class="th">Growth %</div><div class="th">Kelas</div><div class="th r">Target / tahun</div>
-                <div class="th">${[set.semester && 'Semester', set.yearly && 'Yearly', FRon && 'FR'].filter(Boolean).join(' + ')}</div><div class="th r">Total %</div><div class="th r">Potensi rebate</div></div>${rows}</div></div>
-              <p class="muted xs" style="margin:0">Target / tahun = baseline per bulan × 12 × (1 + growth). Kelas dari baseline, tier dari growth. Potensi rebate = target × total %, jika target tercapai penuh.</p></section>
-            <div class="grid-auto"><div class="card pad-s"><span class="lbl">Total target / tahun</span><span class="kpi-v" style="font-size:22px">${ok.length ? fr(tot.t) : '—'}</span><span class="muted xs">total dari semua brand</span></div>
-              <div class="card pad-s"><span class="lbl">Potensi rebate</span><span class="kpi-v" style="font-size:22px">${ok.length ? fr(tot.r) : '—'}</span><span class="muted xs">Jika semua target tercapai</span></div>
-              <div class="card pad-s"><span class="lbl">Rate efektif</span><span class="kpi-v" style="font-size:22px">${pct(tot.r)}</span><span class="muted xs">Potensi rebate ÷ total target</span></div></div>
-            <section class="card pad" style="gap:12px"><h2 class="h3">Rincian Rebate</h2>${ok.length ? `<div class="tblbox"><div style="min-width:720px"><div class="gr" style="${dcols}"><div class="th">Group brand</div>${set.semester ? '<div class="th r">Semester rebate</div>' : ''}${set.yearly ? '<div class="th r">Yearly rebate</div>' : ''}${FRon ? `<div class="th r">${esc(L.frName(p))}</div>` : ''}<div class="th r">Total rebate</div></div>
-              ${ok.map((c) => `<div class="gr" style="${dcols}"><div class="td b sm">${esc(c.g.name)}</div>${set.semester ? cell(fr(c.semBudget), fp(c.semV) + '%') : ''}${set.yearly ? cell(fr(c.yrRp), fp(c.yrV) + '%') : ''}${FRon ? cell(fr(c.frBudget), fp(c.frV) + '%') : ''}${cell(fr(c.totalRp), fp(c.total) + '%')}</div>`).join('')}
-              <div class="gr" style="${dcols}border-top:1px solid #C4CAD0;background:#F8F9FD"><div class="td b sm">Total</div>${set.semester ? cell(fr(tot.s), pct(tot.s)) : ''}${set.yearly ? cell(fr(tot.y), pct(tot.y)) : ''}${FRon ? cell(fr(tot.f), pct(tot.f)) : ''}${cell(fr(tot.r), pct(tot.r))}</div></div></div>` : '<span class="muted sm">Belum ada group brand yang memenuhi syarat.</span>'}</section>
-            <section class="card pad"><div class="between"><h2 class="h3">Layer Approval yang Dilalui</h2><a href="#/setup/${p.id}/ch/${ch.id}/approval" class="b sm">Lihat aturan approval</a></div>
-              <div class="row-f box" style="gap:8px 24px;padding:12px 16px;border-radius:8px;background:#FCFCFE"><span class="lbl">Kondisi di luar simulasi</span>
-                ${FRon ? `<label class="row-f sm" style="margin:0;cursor:pointer"><input type="checkbox" data-chg="sFlag" data-f="budget" ${S.flags.budget ? 'checked' : ''}>Fixed Rebate Detail melebihi budget</label>` : ''}
-                <label class="row-f sm" style="margin:0;cursor:pointer"><input type="checkbox" data-chg="sFlag" data-f="tag" ${S.flags.tag ? 'checked' : ''}>Tagging berbeda dari tagging terakhir</label>
-                <label class="row-f sm" style="margin:0;cursor:pointer"><input type="checkbox" data-chg="sFlag" data-f="rate" ${S.flags.rate ? 'checked' : ''}>Rate diubah dari rekomendasi</label></div>
-              <div class="col-f" style="gap:0">${rt.map((r) => `<div class="row-f" style="gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid #EBEBEB;flex-wrap:nowrap"><span class="dot-n ${r.status === 'RUN' ? '' : 'off'}">${r.n}</span>
-                <div class="col-f"><div class="row-f"><b>${esc(L.ROLES[r.role] || r.role)}</b>${r.status === 'RUN' ? chip('Dilalui', 'c-blue') : r.status === 'MERGED' ? chip('Digabung dengan layer ' + r.mergedWith, 'c-grey') : chip('Dilewati', 'c-grey')}</div>
-                <span class="muted xs">${r.rule === 'IF' ? `Hanya jika ${r.match === 'ALL' ? 'semua' : 'salah satu'} kondisi terpenuhi` : 'Selalu'}</span><span class="sm">${esc(r.why)}</span></div></div>`).join('') || '<span class="muted sm">Approval belum disetup.</span>'}</div>
-              <div class="note-b" role="status"><b>${path.length} layer approval</b>&nbsp;<span>${esc(path.join(' → '))}</span></div></section>
-            <section class="card pad" style="gap:8px"><h2 class="h3">Pemeriksaan Setup</h2><div class="col-f" style="gap:0">${checks.map((c) => `<div class="chk">${chip(c.tag, c.c)}<span>${esc(c.t)}</span></div>`).join('')}</div></section>`;
+          const set = ch.settings; const FRon = L.FR(p);
+          const brands = groups.map((g) => { const v = S.vals[g.id];
+            return `<div class="cx-sub" style="padding:16px;gap:12px;border-color:#EBEBEB"><div class="cx-between" style="flex-wrap:nowrap"><span class="t-strong">${esc(g.name)}</span><span class="cx-row" style="gap:8px;flex-wrap:nowrap"><span class="t-sm">Ikut</span>${sw(v.on, `data-on="sOn" data-g="${g.id}" aria-label="Ikut: ${esc(g.name)}"`)}</span></div>
+              <div style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:end"><label class="cx-field"><span class="cx-label">Baseline (Rp juta per bulan)</span><input class="cx-in md" data-k="b${g.id}" data-inp="sV" data-f="b" data-g="${g.id}" inputmode="decimal" placeholder="Contoh: 100" value="${esc(v.b)}"></label>
+                <label class="cx-field"><span class="cx-label">Growth yearly %</span><input class="cx-in md" data-k="g${g.id}" data-inp="sV" data-f="g" data-g="${g.id}" inputmode="decimal" placeholder="Contoh: 25" value="${esc(v.g)}"></label></div></div>`; }).join('');
+          let result = `<div class="cx-sub" style="align-items:center;text-align:center;padding:40px 24px;gap:6px"><span class="t-h5">Belum ada hasil</span><span class="t-sm">Isi baseline dan growth minimal satu group brand, lalu pilih Hitung.</span></div>`;
+          if (S.res) {
+            const calc = S.res; const flags = []; let total = 0;
+            const addF = (code) => { const l = L.COND.REGISTRATION.find((c) => c[0] === code)[1]; if (!flags.includes(l)) flags.push(l); };
+            const minOk = (val, min) => min === null || min === undefined || !isFinite(min) || !isFinite(val) || val >= min;
+            const rows = calc.map((c) => {
+              if (!c.joined) return { name: c.g.name, cls: '—', tier: '—', sem: '—', yr: '—', fr: '—', tot: '—', amt: 'Tidak ikut' };
+              if (!c.k) { addF('OUTSIDE_CLASS'); return { name: c.g.name, cls: 'Di luar kelas', tier: '—', sem: 'Isi manual', yr: 'Isi manual', fr: 'Isi manual', tot: '—', amt: '—' }; }
+              const tn = set.yearly ? c.tierY : c.tierS;
+              if (tn < 0) { addF('BELOW_LOWEST_TIER'); return { name: c.g.name, cls: c.k.code, tier: 'Di bawah tier terendah', sem: '—', yr: '—', fr: '—', tot: '—', amt: 'Tidak ikut' }; }
+              if (!minOk(c.yrV, set.min_yearly) || (set.semester && !minOk(c.semV, set.min_sem)) || (FRon && !minOk(c.frV, set.min_fr))) addF('RATE_BELOW_MIN');
+              total += c.totalRp;
+              return { name: c.g.name, cls: c.k.code, tier: String(tn + 1), sem: fp(c.semV) + '%', yr: fp(c.yrV) + '%', fr: fp(c.frV) + '%', tot: fp(c.total) + '%', amt: 'Rp' + Math.round(c.totalRp).toLocaleString('id-ID') };
+            });
+            const facts = { OUTSIDE_CLASS: flags.includes(L.COND.REGISTRATION[0][1]), BELOW_LOWEST_TIER: flags.includes(L.COND.REGISTRATION[1][1]), RATE_BELOW_MIN: flags.includes(L.COND.REGISTRATION[3][1]),
+              BRAND_EXCLUDED: calc.some((c) => !c.joined), GROWTH_YEARLY_MIN: Math.min(...calc.filter((c) => c.joined && c.gOk).map((c) => c.g0)), TOTAL_PCT_MAX: Math.max(...calc.filter((c) => c.joined).map((c) => c.total || 0)), TOTAL_TARGET: calc.reduce((a, c) => a + (c.joined ? c.annual : 0), 0) / 1e6 };
+            const meta = L.condMeta('REGISTRATION'); const layers = ch.layers.REGISTRATION || [];
+            const rt = L.buildRoute('REGISTRATION', layers, facts);
+            const route = rt.map((r, i) => { const l = layers[i]; const hits = l.rule === 'IF' ? l.conds.filter((c) => L.testCond(meta, c, facts)).map((c) => (meta[c.code] || {}).label) : [];
+              const t = r.status === 'MERGED' ? tag(`Digabung dengan layer ${r.mergedWith}`, 'plain') : r.status === 'SKIP' ? tag('Dilewati') : l.rule === 'IF' ? tag('Berjalan', 'ok') : tag('Wajib', 'info');
+              const why = r.status === 'SKIP' ? 'Kondisi tidak terpenuhi.' : l.rule === 'IF' ? `Karena: ${hits.join(', ')}.` : 'Selalu berjalan.';
+              return `<li class="cx-row" style="flex-wrap:nowrap;align-items:flex-start"><span class="cx-numdot ${r.status === 'RUN' ? 'solid' : ''}" style="width:28px;height:28px;font-size:12px">${i + 1}</span><div class="cx-col" style="gap:4px;align-items:flex-start"><span class="t-strong">${esc(L.ROLES[r.role] || r.role)}</span>${t}<span class="t-sm">${esc(why)}</span></div></li>`; }).join('');
+            const roles = rt.filter((r) => r.status === 'RUN').map((r) => L.ROLES[r.role] || r.role);
+            result = `<div class="cx-col" style="gap:16px"><div class="cx-between" style="align-items:baseline"><h3 class="t-h5">Hasil per Group Brand</h3><span class="t-body">Estimasi total rebate: <b>${total ? 'Rp' + Math.round(total).toLocaleString('id-ID') : '—'}</b></span></div>
+              <div class="cx-table"><table><thead><tr><th>Group brand</th><th>Kelas</th><th>Tier</th>${set.semester ? '<th>Semester</th>' : ''}${set.yearly ? '<th>Yearly</th>' : ''}${FRon ? '<th>Fixed rebate</th>' : ''}<th>Total</th><th>Rebate (Rp)</th></tr></thead>
+                <tbody>${rows.map((r) => `<tr><td class="t-strong">${esc(r.name)}</td><td>${esc(r.cls)}</td><td>${esc(r.tier)}</td>${set.semester ? `<td>${r.sem}</td>` : ''}${set.yearly ? `<td>${r.yr}</td>` : ''}${FRon ? `<td>${r.fr}</td>` : ''}<td>${r.tot}</td><td class="t-strong">${r.amt}</td></tr>`).join('')}</tbody></table></div>
+              <div class="cx-sub" style="padding:16px;gap:10px"><h3 class="t-h5">Hasil Pengecekan</h3><div class="cx-row" style="gap:8px">${flags.map((f) => tag(f, 'warn')).join('') || tag('Tidak ada temuan', 'ok')}</div></div>
+              <div class="cx-sub" style="padding:16px;gap:12px"><h3 class="t-h5">Rute Approval: ${esc(roles.join(' → ') || 'tidak ada layer yang berjalan')}</h3><ol style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px">${route || '<span class="t-sm">Layer approval belum disetup.</span>'}</ol></div></div>`;
+          }
+          return `${X.head({ back: `#/setup/${p.id}/ch/${ch.id}/review`, title: esc(chName(ch)), tagHtml: X.statusTag(L.channelStatus(p, ch)), sub: `${esc(p.name)} · ${esc(p.code)}`, actions: `<a class="cx-btn cx-s" href="#/setup/${p.id}/ch/${ch.id}/review">Akhiri Simulasi</a>` })}
+            ${phasePill(p, ch, 'REG')}
+            <section class="cx-card" style="gap:24px"><div class="cx-between" style="align-items:flex-start"><div class="cx-col"><h2 class="t-h4">Simulasi</h2><span class="t-sm">Coba setup channel ini dengan toko contoh. Hasil tidak disimpan dan memakai mesin hitung yang sama dengan form CBD.</span></div>${tag('Tidak disimpan', 'plain')}</div>
+              <div class="cx-sub" style="gap:16px"><h3 class="t-h5">Toko Contoh</h3>
+                <label class="cx-field" style="max-width:360px"><span class="cx-label">Pilih toko contoh</span><select class="cx-in" data-chg="sPreset">${Object.keys(PRESET).concat('Isi sendiri').map((o) => `<option ${o === S.preset ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+                <div class="cx-grid3" style="align-items:stretch">${brands}</div>
+                <div style="display:flex;justify-content:flex-end"><button type="button" class="cx-btn cx-p lg" style="min-width:100px" data-on="calc">Hitung</button></div></div>
+              ${result}</section>`;
         },
         on: {
-          sOn: (S, el) => { S.vals[el.dataset.g].on = el.checked; },
-          sB: (S, el) => { S.vals[el.dataset.g].b = el.value.replace(/\D/g, ''); },
-          sG: (S, el) => { S.vals[el.dataset.g].g = el.value; },
-          sSem: (S) => { S.sem = !S.sem; },
-          sFlag: (S, el) => { S.flags[el.dataset.f] = el.checked; },
-          reset: (S) => { Object.assign(S, S0()); },
+          sPreset: (S, el) => { S.preset = el.value; S.vals = fill(el.value); S.res = null; },
+          sOn: (S, el) => { S.vals[el.dataset.g].on = !S.vals[el.dataset.g].on; },
+          sV: (S, el) => { S.vals[el.dataset.g][el.dataset.f] = el.value; },
+          calc: (S) => {
+            const any = groups.some((g) => { const v = S.vals[g.id]; return v.on && isFinite(pnum(v.b)) && isFinite(pnum(v.g)); });
+            if (!any) { S.res = null; return; }
+            S.res = groups.map((g) => { const v = S.vals[g.id]; const b = pnum(v.b) * 1e6;
+              return L.calcUnit(p, ch, g, [], { joined: v.on && isFinite(b), growth: v.g }, { sales: { si: isFinite(b) ? b : 0, so: isFinite(b) ? b : 0 } }); });
+          },
         },
       });
     });

@@ -10,6 +10,7 @@
   const userDc = (u) => (u.role === 'CBD' ? u.lp_dc || null : null);
   const chOf = (p, code) => L.channels(p.id).find((c) => c.channel_code === code);
   const MO = L.MONTHS;
+  const jtx = (n) => 'Rp' + (n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' juta';
   const userName = (id) => { const u = DB.byId('users', id); return u ? u.name : 'Sistem'; };
 
   // status baris Daftar Toko untuk satu peserta di satu program
@@ -41,49 +42,75 @@
     return '';
   }
 
-  // ---------------------------------------------------------------- 16 · Daftar Toko
+  // ---------------------------------------------------------------- S19 · Daftar Toko (mockup Final Design) + S22 Rincian Pendaftaran
   route('/pendaftaran', ({}, q, { user }) => {
     if (!['CBD', 'ADMIN_HO', 'SUPERADMIN'].includes(user.role)) UI.fail('Tidak ada akses', 'Daftar Toko untuk CBD dan Admin HO.');
+    const X = L.cx; const { tag, modal } = X;
     const progs = L.programs().filter((p) => !L.programClosed(p) && L.channels(p.id).length).sort((a, b) => b.period_start.localeCompare(a.period_start) || a.code.localeCompare(b.code));
     const dc = userDc(user);
-    return L.page('Pendaftaran', (root) => {
+    const TK = { 'c-grey': '', 'c-blue': '', 'c-yellow': 'warn', 'c-red': 'err', 'c-green': 'ok' };
+    const STATUS_LBL = { NEW: 'Belum didaftarkan', CLOSED: 'Belum dibuka', AWAITING_DOCS: 'Menunggu dokumen', MOU_PENDING: 'Menunggu dokumen', DOC_REVIEW: 'Menunggu dokumen', DOC_REVISION: 'Menunggu dokumen' };
+    const roleUser = (role) => (DB.t('users').find((u) => u.role === role) || {}).name;
+    return X.page('Daftar Toko', (root) => {
       L.view(root, {
-        state: { prog: q.program ? Number(q.program) : (progs.find((p) => L.channels(p.id).some(L.regOpen)) || progs[0] || {}).id, f: 'all', q: '', ch: '', type: '' },
+        state: { prog: q.program ? Number(q.program) : (progs.find((p) => L.channels(p.id).some(L.regOpen)) || progs[0] || {}).id, f: 'all', q: '', open: null },
         html: (S) => {
-          const scope = S.prog === 'ALL' ? progs : progs.filter((p) => p.id === Number(S.prog));
-          const parts = L.participants(dc);
+          const p = progs.find((x) => x.id === Number(S.prog));
           const all = [];
-          for (const p of scope) for (const part of parts) { const st = rowStatus(p, part); if (st) all.push({ p, part, st, m: L.REG_STATUS[st.key] }); }
+          if (p) for (const part of L.participants(dc)) { const st = rowStatus(p, part); if (st) all.push({ p, part, st, m: L.REG_STATUS[st.key] }); }
+          const grp = (x) => (x.st.blocked ? 'locked' : x.m[2] === 'todo' || x.m[2] === 'ret' ? 'act' : x.m[2]);
+          const cnt = (g) => all.filter((x) => grp(x) === g).length;
           const qq = S.q.trim().toLowerCase();
-          const rows = all.filter((x) => (!S.type || x.part.kind === S.type) && (!S.ch || x.part.channel === S.ch) && (S.f === 'all' || x.m[2] === S.f) && (!qq || (x.part.code + ' ' + x.part.name).toLowerCase().includes(qq)));
-          const count = (g) => all.filter((x) => x.m[2] === g).length;
-          const allP = S.prog === 'ALL';
-          const cols = `grid-template-columns: 130px minmax(220px,2fr) ${allP ? '180px ' : ''}160px 90px 230px 150px;`;
-          const opts = [['all', `Semua (${all.length})`], ['todo', `Belum didaftarkan (${count('todo')})`], ['proc', `Dalam proses (${count('proc')})`], ['ret', `Dikembalikan (${count('ret')})`], ['done', `Terdaftar (${count('done')})`], ['locked', `Belum dibuka (${count('locked')})`]];
-          const tile = (l, v, n, c) => `<div class="card pad-s"><span class="lbl up">${l}</span><span class="kpi-v" style="color:${c}">${v}</span><span class="muted xs">${n}</span></div>`;
+          const rows = all.filter((x) => (S.f === 'all' || grp(x) === S.f) && (!qq || (x.part.code + ' ' + x.part.name).toLowerCase().includes(qq)));
           const act = (x) => { const k = x.st.key; const href = `#/pendaftaran/form/${x.p.id}/${encodeURIComponent(x.part.code)}`;
-            if (k === 'CLOSED' || x.st.blocked) return '<span class="btn btn-d sm" aria-disabled="true">Belum bisa</span>';
-            if (!['CBD'].includes(user.role) && k === 'NEW') return '<span class="muted xs">Didaftarkan CBD</span>';
-            const [label, cls] = { NEW: ['Daftarkan', 'btn-p'], DRAFT: ['Lanjutkan', 'btn-o'], RETURNED: ['Perbaiki', 'btn-p'] }[k] || ['Lihat', 'btn-s'];
-            return `<a class="btn sm ${cls}" href="${href}">${label}</a>`; };
-          return `<div class="between" style="align-items:flex-end"><div class="col-f" style="gap:6px;max-width:640px"><h1 class="title">Pendaftaran</h1><p class="muted" style="margin:0">Toko dan customer group di area ${dc ? `Anda (${esc(dc)})` : 'semua DC'}.</p></div>
-              <label class="lbl field" style="margin:0">Program<select class="inp" style="width:280px" data-chg="prog"><option value="ALL" ${allP ? 'selected' : ''}>Semua Program</option>${progs.map((p) => `<option value="${p.id}" ${Number(S.prog) === p.id ? 'selected' : ''}>${esc(p.code)} · ${esc(p.name)}</option>`).join('')}</select></label></div>
-            <div class="grid-auto">${tile(allP ? 'Peserta semua program' : 'Toko & group', all.length, dc ? `di ${esc(dc)}` : 'semua DC', '#2A3D4A')}${tile('Belum didaftarkan', count('todo'), 'channel sudah dibuka', '#304DDE')}
-              ${tile('Dalam proses', count('proc'), 'draft, approval, dokumen', '#8A6A00')}${tile('Dikembalikan', count('ret'), 'perlu diperbaiki CBD', '#A3001A')}${tile('Terdaftar', count('done'), 'MOU dan dokumen lengkap', '#267346')}</div>
-            <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:16px">
-              <div class="between"><div class="seg" role="group" aria-label="Filter status">${opts.map(([k, l]) => `<button type="button" class="${S.f === k ? 'on' : ''}" data-on="f" data-f="${k}">${l}</button>`).join('')}</div>
-                <div class="row-f"><input class="inp" type="search" data-k="q" data-inp="q" value="${esc(S.q)}" placeholder="Cari kode atau nama toko..." style="width:240px" aria-label="Cari toko">
-                  <select class="inp" style="width:190px" data-chg="ch" aria-label="Filter channel"><option value="">Semua channel</option>${L.CHANNELS.map((c) => `<option value="${c.code}" ${S.ch === c.code ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-                  <select class="inp" style="width:150px" data-chg="type" aria-label="Filter tipe toko"><option value="">Semua tipe</option><option ${S.type === 'Single' ? 'selected' : ''}>Single</option><option ${S.type === 'Group' ? 'selected' : ''}>Group</option></select></div></div>
-              <div class="tblbox"><div style="min-width:${allP ? 1140 : 960}px"><div class="gr" style="${cols}"><div class="th">Kode</div><div class="th">Toko / Customer Group</div>${allP ? '<div class="th">Program</div>' : ''}<div class="th">Channel</div><div class="th">Tipe</div><div class="th">Status Pendaftaran</div><div class="th">Aksi</div></div>
-                ${rows.map((x) => `<div class="gr" style="${cols}"><div class="td b">${esc(x.part.code)}</div><div class="td c"><b>${esc(x.part.name)}</b><span class="muted">${esc(x.part.sub)}${dc ? '' : ` · ${esc(x.part.dc)}`}</span></div>
-                  ${allP ? `<div class="td c"><b>${esc(x.p.code)}</b><span class="muted">${esc(x.p.name)}</span></div>` : ''}<div class="td">${esc(L.channelOf(x.part.channel).name)}</div><div class="td">${chip(x.part.kind, 'c-grey')}</div>
-                  <div class="td c" style="gap:4px">${chip(x.m[0], x.m[1])}<span class="muted">${esc(statusNote(x.st))}</span></div><div class="td">${act(x)}</div></div>`).join('')
-                  || '<div class="td muted" style="justify-content:center;padding:24px">Tidak ada toko untuk filter ini.</div>'}</div></div>
-              <span class="muted xs">Toko yang masuk customer group didaftarkan lewat group-nya. Toko di channel yang pendaftarannya belum dibuka tampil tetapi belum bisa didaftarkan.</span></section>`;
+            if (k === 'CLOSED' || x.st.blocked) return '<span class="t-body">—</span>';
+            if (user.role !== 'CBD' && k === 'NEW') return '<span class="t-sm">Didaftarkan CBD</span>';
+            if (k === 'NEW' || k === 'CANCELLED') return `<a class="cx-btn cx-s sm" href="${href}">Daftarkan</a>`;
+            if (k === 'DRAFT') return `<a class="cx-btn cx-s sm" href="${href}">Lanjutkan</a>`;
+            if (k === 'RETURNED') return `<a class="cx-btn cx-s sm" href="${href}">Perbaiki</a>`;
+            return `<button type="button" class="cx-btn cx-s sm" data-on="open" data-id="${x.st.r.id}">Lihat Rincian</button>`; };
+          const tile = (l, v, d) => `<div class="cx-card" style="padding:20px;gap:6px"><span class="t-sm-b">${l}</span><span style="font:700 24px/32px Lato,sans-serif">${v}</span><span class="t-sm">${d}</span></div>`;
+          const tabs = [['all', `Semua (${all.length})`], ['act', `Perlu tindakan (${cnt('act')})`], ['proc', `Dalam proses (${cnt('proc')})`], ['done', `Terdaftar (${cnt('done')})`]];
+          // dialog Rincian Pendaftaran
+          let dlg = '';
+          const r = S.open ? L.reg(S.open) : null;
+          if (r) {
+            const { calc, checks } = L.regCalc(r); const m = L.REG_STATUS[r.status]; const ch = L.channel(r.channel_id);
+            const tot = calc.reduce((a, c) => a + (c.joined ? c.annual : 0), 0);
+            const ret = r.status === 'RETURNED' ? (r.dc_return ? { who: 'Admin Sales DC', note: r.dc_return.note, at: r.updated_at } : (() => { const s = r.route.find((x) => x.decision === 'RETURNED'); return s ? { who: `${userName(s.by)} (${L.ROLES[s.role] || s.role})`, note: s.comment, at: s.at, by: userName(s.by) } : null; })()) : null;
+            const cur = L.currentStep(r);
+            const steps = (r.route || []).map((s, i) => { const nm = `${L.ROLES[s.role] || s.role}${roleUser(s.role) ? ' · ' + roleUser(s.role) : ''}`;
+              const prevDone = r.route.slice(0, i).filter((x) => x.status === 'RUN').every((x) => x.decision === 'APPROVED');
+              const [t, why] = s.status === 'SKIP' ? [tag('Dilewati'), 'Kondisi layer tidak terpenuhi.'] : s.status === 'MERGED' ? [tag(`Digabung dengan layer ${s.mergedWith}`, 'plain'), ''] : s.decision === 'APPROVED' ? [tag('Disetujui', 'ok'), `${L.dateTxt(s.at)}${s.comment ? ` · "${s.comment}"` : ''}`]
+                : s.decision === 'RETURNED' ? [tag('Dikembalikan', 'err'), `${X.dt(s.at)} · komentar di atas`] : cur === s && r.status === 'IN_APPROVAL' ? [tag('Menunggu keputusan', 'warn'), s.rule === 'IF' ? `Berjalan karena: ${String(s.why || '').replace(/^Terpenuhi: /, '')}` : 'Selalu wajib.']
+                : [tag('Belum berjalan'), prevDone ? 'Selalu wajib setelah layer sebelumnya.' : `Menunggu layer ${i} disetujui.`];
+              const bad = s.decision === 'RETURNED';
+              return `<div class="cx-row" style="flex-wrap:nowrap;align-items:flex-start"><span class="cx-numdot ${bad ? 'err' : s.status === 'RUN' && (cur === s || s.decision) ? 'solid' : ''}" style="width:28px;height:28px;font-size:12px">${i + 1}</span>
+                <div class="cx-col" style="gap:4px;align-items:flex-start"><span class="t-strong">${esc(nm)}</span>${t}${why ? `<span class="t-sm">${esc(why)}</span>` : ''}</div></div>`; }).join('');
+            const flags = [...new Set(checks.filter((c) => c.kind !== 'info' || c.code === 'BRAND_EXCLUDED').map((c) => (L.COND.REGISTRATION.find((x) => x[0] === c.code) || [0, c.label])[1]))];
+            dlg = modal(`Rincian Pendaftaran · ${r.name}`, `<div class="cx-row" style="gap:12px">${tag(m[0], TK[m[1]])}<span class="t-sm">${esc(r.code)} · ${esc(L.channelOf(ch.channel_code).name)} · ${esc(r.kind)}</span></div>
+              ${ret ? `<div class="cx-alert err"><span class="ic">!</span><div><b>Dikembalikan oleh ${esc(ret.who)}</b>${ret.by ? esc(ret.by) + ', ' : ''}${X.dt(ret.at)}: "${esc(ret.note)}" Perbaiki lalu ajukan ulang.</div></div>` : ''}
+              <div class="cx-grid3"><div class="cx-col"><span class="t-sm-b">Revisi</span><span class="t-body">${r.revision || 1}</span></div><div class="cx-col"><span class="t-sm-b">Diajukan</span><span class="t-body">${L.dateTxt(r.submitted_at)}</span></div><div class="cx-col"><span class="t-sm-b">Total target yearly</span><span class="t-body">Rp${(tot / 1e9).toLocaleString('id-ID', { maximumFractionDigits: 2 })} miliar</span></div></div>
+              ${steps ? `<div class="cx-sub" style="padding:16px;gap:16px"><span class="t-strong">Rute Approval</span>${steps}</div>` : ''}
+              ${['MOU_PENDING', 'AWAITING_DOCS', 'DOC_REVIEW', 'DOC_REVISION', 'REGISTERED'].includes(r.status) ? `<div class="cx-col"><span class="t-strong">MoU dan Berkas</span><span class="t-sm">${esc(statusNote({ r }))}</span></div>` : ''}
+              <div class="cx-col" style="gap:8px"><span class="t-strong">Hasil Pengecekan</span><div class="cx-row" style="gap:8px">${flags.map((f) => tag(f, 'warn')).join('') || tag('Tidak ada temuan', 'ok')}</div></div>`,
+              `<button type="button" class="cx-btn cx-t" data-on="closeDlg">Tutup</button>${r.status === 'RETURNED' && user.role === 'CBD' ? `<a class="cx-btn cx-p" href="#/pendaftaran/form/${r.program_id}/${encodeURIComponent(r.code)}">Perbaiki dan Ajukan Ulang</a>` : ''}`, 'l');
+          }
+          return `<div class="cx-between" style="align-items:flex-end"><div class="cx-col" style="gap:4px"><h1 class="t-h3" style="font-size:24px;line-height:32px">Daftar Toko</h1><span class="t-sm">Toko dan group di ${dc ? 'DC Anda' : 'semua DC'} untuk program yang dipilih. Pilih Daftarkan untuk mengisi pendaftaran.</span></div>
+              <label class="cx-field" style="width:340px;max-width:100%"><span class="cx-label">Program</span><select class="cx-in md" data-chg="prog">${progs.map((x) => `<option value="${x.id}" ${x.id === Number(S.prog) ? 'selected' : ''}>${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></label></div>
+            <div class="cx-grid4">${tile('Perlu tindakan', cnt('act'), 'belum didaftarkan atau dikembalikan')}${tile('Dalam proses', cnt('proc'), 'draft, approval, atau dokumen')}${tile('Terdaftar', cnt('done'), 'MOU dan dokumen sudah disetujui')}${tile('Belum dibuka', cnt('locked'), 'pendaftaran channel belum dipublikasikan')}</div>
+            <section class="cx-card" style="gap:16px"><div class="cx-between" style="align-items:flex-end"><div class="cx-tabs" role="tablist" style="border-bottom:0">${tabs.map(([k, l]) => `<button type="button" role="tab" class="cx-tab ${S.f === k ? 'on' : ''}" aria-selected="${S.f === k}" data-on="f" data-f="${k}">${l}</button>`).join('')}</div>
+                <div class="cx-search" style="width:280px;max-width:100%"><input class="cx-in md" type="search" data-k="q" data-inp="q" value="${esc(S.q)}" placeholder="Cari kode atau nama toko" aria-label="Cari toko"></div></div>
+              ${all.length ? `<div class="cx-table"><table><thead><tr><th>Kode</th><th>Toko</th><th>Channel</th><th>Tipe</th><th>Status</th><th>Terakhir Diubah</th><th>Aksi</th></tr></thead><tbody>
+                ${rows.map((x) => { const lbl = x.st.blocked ? 'Belum dibuka' : STATUS_LBL[x.st.key] || x.m[0];
+                  return `<tr><td>${esc(x.part.code)}</td><td><div class="cx-col" style="gap:0;max-width:150px"><span class="t-strong">${esc(x.part.name)}</span><span class="t-sm">${esc(x.part.kind === 'Group' ? x.part.sub : (L.store(x.part.code) || {}).address || x.part.sub)}${dc ? '' : ` · ${esc(x.part.dc)}`}</span></div></td>
+                    <td>${esc(L.channelOf(x.part.channel).name)}</td><td>${esc(x.part.kind)}</td><td>${tag(lbl, x.st.blocked ? '' : TK[x.m[1]])}</td><td>${x.st.r ? L.dateTxt(x.st.r.updated_at) : '—'}</td><td>${act(x)}</td></tr>`; }).join('')
+                  || '<tr><td colspan="7" class="t-sm" style="text-align:center;padding:24px">Tidak ada toko untuk filter ini.</td></tr>'}</tbody></table></div>
+                <span class="t-sm">Menampilkan ${rows.length} dari ${all.length} toko dan group</span>`
+                : `<div class="cx-sub" style="align-items:center;text-align:center;padding:40px 24px;gap:6px"><span class="t-h5">Belum ada toko</span><span class="t-sm">Belum ada toko atau group di DC Anda untuk program ini.</span></div>`}</section>${dlg}`;
         },
-        on: { prog: (S, el) => { S.prog = el.value === 'ALL' ? 'ALL' : Number(el.value); }, f: (S, el) => { S.f = el.dataset.f; }, q: (S, el) => { S.q = el.value; return true; },
-          ch: (S, el) => { S.ch = el.value; }, type: (S, el) => { S.type = el.value; } },
+        on: { prog: (S, el) => { S.prog = Number(el.value); }, f: (S, el) => { S.f = el.dataset.f; }, q: (S, el) => { S.q = el.value; return true; },
+          open: (S, el) => { S.open = Number(el.dataset.id); }, closeDlg: (S) => { S.open = null; } },
       });
     });
   });
@@ -141,7 +168,7 @@
           const stepper = `<section class="cx-card" style="padding:16px 24px"><nav class="cx-steps" aria-label="Langkah pendaftaran">${STEPS.map(([k, l], i) => { const cur = i === S.step; const ok = done[k];
             return `<a href="#" class="cx-step ${cur ? 'cur' : ok ? 'done' : ''}" data-on="go" data-s="${i}" ${cur ? 'aria-current="step"' : ''}><span class="sh"><span class="sd">${ok && !cur ? ico.check : i + 1}</span>${esc(l)}</span><span class="ss">${cur ? (ro ? 'Sedang dilihat' : 'Sedang diisi') : ok ? 'Lengkap' : 'Belum diisi'}</span></a>`; }).join('')}</nav></section>`;
           let body = '';
-          // ---- 1 · Toko dan Group Brand
+          // ---- 1 · Toko dan Group Brand (mockup S20 Form 1)
           if (key === 'brand') {
             const st0 = L.store(part.codes[0]) || {};
             const info = [['Kode', part.code], GRP ? ['Anggota', part.codes.map(storeName).join(', ')] : ['Alamat', st0.address || part.sub], ['Channel', L.channelOf(ch.channel_code).name], ['Tipe', part.kind]];
@@ -151,124 +178,110 @@
                 const k = c.k || (out ? L.findClass(ch.matrix[c.g.id] || [], bv) : null);
                 const kTag = !has ? tag('Tanpa penjualan', 'plain') : k ? tag(`Kelas ${k.code}${c.viaExc ? ' (exception)' : ''}`, 'info plain') : tag('Di luar kelas', 'warn plain');
                 return `<div class="cx-sub cx-brandrow ${out ? 'off' : ''}">${sw(c.joined, `data-on="ikut" data-g="${c.g.id}" aria-label="Ikut ${esc(c.g.name)}"`)}
-                  <div class="cx-col" style="flex:1 1 240px"><span class="t-h5">${esc(c.g.name)}</span><span class="t-sm">${has ? `${tagNow === 'SI' ? '<b>' : ''}Sell-in (SI) ${jt(c.sales.si)}${tagNow === 'SI' ? '</b>' : ''} · ${tagNow === 'SO' ? '<b>' : ''}Sell-out (SO) ${jt(c.sales.so)}${tagNow === 'SO' ? '</b>' : ''} per bulan · rata-rata 6 bulan terakhir` : 'Belum ada data penjualan untuk group brand ini'}</span>
-                    ${has && k ? `<span class="t-sm">Kelas ${esc(k.code)}: baseline ${jt(k.bmin * 1e6)}${k.bmax !== null && isFinite(k.bmax) ? ' – ' + jt(k.bmax * 1e6) : ' ke atas'} · growth minimum ${nv(k.tiers[0] ? k.tiers[0].g : NaN)}% untuk tier 1 · ${k.tiers.length} tier</span>` : ''}</div>
+                  <div class="cx-col" style="flex:1 1 240px"><span class="t-h5">${esc(c.g.name)}</span>${has ? `<span class="t-sm">Sell-in ${jt(c.sales.si)} · Sell-out ${jt(c.sales.so)} per bulan</span><span class="t-sm-b">Baseline: ${tagNow === 'SO' ? 'Sell-out' : 'Sell-in'} ${jt(bv)} per bulan</span>` : '<span class="t-sm">Belum ada data penjualan untuk group brand ini</span>'}</div>
                   <span style="${out ? 'opacity:.6' : ''}">${kTag}</span>
-                  <label class="cx-col" style="gap:6px;width:220px"><span class="t-sm-b">Tagging</span><select class="cx-in md" data-chg="tag" data-g="${c.g.id}" ${out ? 'disabled' : ''} aria-label="Tagging ${esc(c.g.name)}"><option value="SI" ${tagNow === 'SI' ? 'selected' : ''}>Sell-in (SI)</option><option value="SO" ${tagNow === 'SO' ? 'selected' : ''}>Sell-out (SO)</option></select>
-                    ${!out && c.tag !== c.recTag ? `<span class="cx-help">Rekomendasi sistem: ${c.recTag === 'SI' ? 'Sell-in' : 'Sell-out'}</span>` : ''}</label></div>`; }).join('')}`;
+                  <label class="cx-col" style="gap:6px;width:240px"><span class="t-strong">Tagging</span><select class="cx-in md" data-chg="tag" data-g="${c.g.id}" ${out ? 'disabled' : ''} aria-label="Tagging ${esc(c.g.name)}"><option value="SI" ${tagNow === 'SI' ? 'selected' : ''}>Sell-in (SI)</option><option value="SO" ${tagNow === 'SO' ? 'selected' : ''}>Sell-out (SO)</option></select></label></div>`; }).join('')}`;
           }
-          // ---- 2 · Target (beserta tabel tier kelas: growth minimum dan rate tiap tier)
-          const tierInfo = (k, cur) => (!k || !k.tiers.length ? '' : `<div class="cx-col" style="gap:8px"><span class="t-sm-b">Tier Kelas ${esc(k.code)} · growth minimum ${nv(k.tiers[0].g)}% untuk masuk tier 1</span>
-            <div class="cx-table sm"><table><thead><tr><th>Tier</th><th>Growth yearly</th>${set.semester ? '<th class="num">Semester</th>' : ''}${set.yearly ? '<th class="num">Yearly</th>' : ''}${FRon ? `<th class="num">${esc(FRN)}</th>` : ''}<th class="num">Maksimum total</th></tr></thead><tbody>
-            ${k.tiers.map((t, i) => { const on = i === cur; const nx = k.tiers[i + 1]; return `<tr class="${on ? 'sel' : ''}"><td>${on ? '<b>' : ''}Tier ${i + 1}${on ? ' · saat ini</b>' : ''}</td><td>${nx ? `${nv(t.g)}% sampai di bawah ${nv(nx.g)}%` : `${nv(t.g)}% ke atas`}</td>
-              ${set.semester ? `<td class="num">${pc(t.sem)}</td>` : ''}${set.yearly ? `<td class="num">${pc(t.yr)}</td>` : ''}${FRon ? `<td class="num">${pc(k.fr)}</td>` : ''}<td class="num">${pc((set.semester ? t.sem || 0 : 0) + (set.yearly ? t.yr || 0 : 0) + (FRon ? k.fr || 0 : 0))}</td></tr>`; }).join('')}</tbody></table></div></div>`);
+          // ---- 2 · Target (mockup S20 Form 2): kelas & minimum growth, target yearly / S1 / S2; di bawah tier terendah = tidak dapat ikut
+          const belowTier = (c) => c.k && c.gOk && (set.yearly ? c.tierY : c.tierS) < 0;
           if (key === 'target') {
             body = `<div class="cx-col"><h2 class="t-h4">Target</h2><span class="t-sm">${set.semester ? `Isi growth yearly. Target S1 dan S2 dihitung dari rasio pencairan semester di setup (S1 ${nv(ratio.s1)}% · S2 ${nv(ratio.s2)}%).` : 'Isi growth yearly untuk menghitung target yearly.'}</span></div>
-              ${tg.map((c) => { const u = S.units[c.g.id]; const tn = set.yearly ? c.tierY : c.tierS;
-                const tierTag = !c.k ? tag('Di luar kelas · rate diisi manual', 'warn') : !c.gOk ? tag('Isi growth yearly', 'plain') : tn < 0 ? tag(`Di bawah tier terendah (${nv(c.k.tiers[0].g)}%)`, 'warn')
+              ${tg.map((c) => { const u = S.units[c.g.id]; const tn = set.yearly ? c.tierY : c.tierS; const bad = belowTier(c);
+                const tierTag = !c.k ? tag('Di luar kelas · rate diisi manual', 'warn') : !c.gOk ? tag('Isi growth yearly', 'plain') : bad ? tag('Di bawah tier terendah', 'err')
                   : tag(`Tier ${tn + 1} · ${[set.semester && 'semester ' + pc(c.rec.sem), set.yearly && 'yearly ' + pc(c.rec.yr)].filter(Boolean).join(' · ')}`, 'ok');
-                return `<div class="cx-sub"><div class="cx-between"><span class="t-h5">${esc(c.g.name)}</span>${tierTag}</div>
-                  <div class="cx-grid3" style="align-items:stretch"><div class="cx-field"><span class="cx-label">Growth yearly</span><div class="cx-suffix"><input class="cx-in" data-k="gy${c.g.id}" data-inp="uIn" data-f="growth" data-g="${c.g.id}" inputmode="decimal" value="${esc(u.growth)}" aria-label="Growth yearly ${esc(c.g.name)} (%)"><span>%</span></div>
-                    <span class="cx-help">Target yearly: <b>${c.gOk ? jt(c.annual) : '—'}</b></span></div>
-                    ${set.semester ? [['S1 · Jan – Jun', c.t1, ratio.s1], ['S2 · Jul – Des', c.t2, ratio.s2]].map(([l, v, rr]) => `<div class="cx-soft"><span class="t-sm-b">Target ${l}</span><span class="t-h5">${c.gOk ? jt(v) : '—'}</span><span class="t-sm">${nv(rr)}% dari target yearly</span></div>`).join('') : ''}</div>
-                  ${tierInfo(c.k, c.gOk ? tn : -1)}</div>`; }).join('') || '<span class="t-sm">Belum ada group brand yang diikuti.</span>'}`;
+                const tiles = [['Target Yearly · Jan – Des', c.annual, '100% target tahunan']].concat(set.semester ? [['Target S1 · Jan – Jun', c.t1, `${nv(ratio.s1)}% dari target yearly`], ['Target S2 · Jul – Des', c.t2, `${nv(ratio.s2)}% dari target yearly`]] : []);
+                return `<div class="cx-sub" style="${bad ? 'border-color:#E6001C' : ''}"><div class="cx-between" style="align-items:flex-start"><div class="cx-col"><span class="t-h5">${esc(c.g.name)}</span>${c.k ? `<span class="t-sm">Kelas ${esc(c.k.code)} · minimum growth <b>${nv(c.k.tiers[0] ? c.k.tiers[0].g : NaN)}%</b></span>` : ''}</div>${tierTag}</div>
+                  <div class="cx-tgrid" style="grid-template-columns:166px repeat(${tiles.length},minmax(0,1fr))"><label class="cx-field"><span class="cx-label">Growth yearly</span><div class="cx-suffix"><input class="cx-in ${bad ? 'bad' : ''}" data-k="gy${c.g.id}" data-inp="uIn" data-f="growth" data-g="${c.g.id}" inputmode="decimal" value="${esc(u.growth)}" aria-label="Growth yearly ${esc(c.g.name)} (%)"><span>%</span></div></label>
+                    ${tiles.map(([l, v, d]) => `<div class="cx-soft" style="padding:16px"><span class="t-sm-b" style="white-space:nowrap">${l}</span><span class="t-h5">${c.gOk ? jt(v) : '—'}</span><span class="t-sm">${d}</span></div>`).join('')}</div>
+                  ${bad ? `<div class="cx-alert err"><span class="ic">!</span><div><b>Group brand ini tidak dapat ikut</b>Growth di bawah tier terendah (${nv(c.k.tiers[0].g)}%). Naikkan growth, atau matikan Ikut di langkah 1. Admin HO dapat menambahkan group brand ini secara manual.</div></div>` : ''}</div>`; }).join('') || '<span class="t-sm">Belum ada group brand yang diikuti.</span>'}`;
           }
-          // ---- 3 · Rate dan Batas Cair
+          // ---- 3 · Rate dan Batas Cair (mockup S20 Form 3)
           if (key === 'rate') {
-            const keys = [set.semester && ['sem', 'Semester %'], set.yearly && ['yr', 'Yearly %'], FRon && ['fr', `${FRN === 'Fixed Rebate' ? 'Fixed rebate' : esc(FRN)} %`]].filter(Boolean);
+            const keys = [set.semester && ['sem', 'Semester %'], set.yearly && ['yr', 'Yearly %'], FRon && ['fr', 'Fixed rebate %']].filter(Boolean);
             body = `<div class="cx-col"><h2 class="t-h4">Rate dan Batas Cair</h2><span class="t-sm">Sesuaikan rate bila perlu. Hanya total yang dibatasi: di atas maksimum ditandai, tidak diblok. Pencairan dihitung otomatis.</span></div>
               ${tg.map((c) => { const u = S.units[c.g.id]; const over = isFinite(c.cap) && c.total > c.cap + 0.0001;
                 const recTxt = c.k ? `Rekomendasi sistem: ${keys.map(([k]) => (c.rec[k] !== null ? pc(c.rec[k]) : '—')).join(' + ')}${isFinite(c.cap) ? ` · maksimum ${pc(c.cap)}` : ''}` : 'Di luar kelas: rate diisi manual, tanpa maksimum.';
-                const inp = ([k, l]) => { const has = c.rec[k] !== null; const filled = u[k] !== null && u[k] !== undefined && String(u[k]).trim() !== ''; const changed = filled && has && (Math.abs(pnum(u[k]) - c.rec[k]) > 0.0001);
-                  return `<div class="cx-field"><span class="cx-label">${l}</span><div class="cx-suffix"><input class="cx-in ${changed ? 'need' : ''}" data-k="${k}${c.g.id}" data-inp="uIn" data-f="${k}" data-g="${c.g.id}" inputmode="decimal" value="${esc(filled ? u[k] : has ? fp(c.rec[k]) : '')}" aria-label="${esc(c.g.name)} ${l}"><span>%</span></div>
-                    ${changed && has ? `<span class="cx-help">Diubah dari rekomendasi ${pc(c.rec[k])}</span>` : ''}</div>`; };
-                const pay = [set.semester && [`Pencairan S1`, c.semS1], set.semester && ['Pencairan S2', c.semS2], set.semester && ['Total semester', c.semBudget], set.yearly && ['Pencairan yearly', c.yrRp], FRon && [`Pencairan ${esc(FRN)}`, c.frBudget]].filter(Boolean);
+                const inp = ([k, l]) => { const has = c.rec[k] !== null; const filled = u[k] !== null && u[k] !== undefined && String(u[k]).trim() !== '';
+                  return `<label class="cx-field"><span class="cx-label">${l}</span><div class="cx-suffix"><input class="cx-in" data-k="${k}${c.g.id}" data-inp="uIn" data-f="${k}" data-g="${c.g.id}" inputmode="decimal" value="${esc(filled ? u[k] : has ? fp(c.rec[k]) : '')}" aria-label="${esc(c.g.name)} ${l}"><span>%</span></div></label>`; };
+                const pay = FRon ? [[`Pencairan ${esc(FRN)}`, c.frBudget]] : [set.semester && ['Pencairan S1', c.semS1], set.semester && ['Pencairan S2', c.semS2], set.yearly && ['Pencairan yearly', c.yrRp]].filter(Boolean);
                 return `<div class="cx-sub"><div class="cx-between"><span class="t-h5">${esc(c.g.name)}</span><span class="t-sm">${recTxt}</span></div>
-                  <div class="cx-rgrid" style="--n:${keys.length}">${keys.map(inp).join('')}<div class="cx-col" style="gap:4px"><span class="cx-label">Total</span><span class="t-h4">${pc(c.total)}</span>
-                    <span>${over ? tag('Di atas maksimum', 'warn') : isFinite(c.cap) ? tag('Dalam batas maksimum', 'ok') : tag('Tanpa maksimum', 'plain')}</span></div></div>
+                  <div class="cx-rgrid" style="--n:${keys.length}">${keys.map(inp).join('')}<div class="cx-col" style="gap:4px"><span class="t-sm-b">Total</span><span class="t-h4">${pc(c.total)}</span>
+                    <span>${over ? tag(`Di atas maksimum ${pc(c.cap)}`, 'warn') : isFinite(c.cap) ? tag('Dalam batas maksimum', 'ok') : tag('Tanpa maksimum', 'plain')}</span></div></div>
                   <hr class="cx-hr"><span class="t-strong">Pencairan jika target tercapai penuh</span>
-                  <div class="cx-pgrid">${pay.map(([l, v]) => `<div class="cx-col"><span class="t-sm-b">${l}</span><span class="t-body">${jt(v)}</span></div>`).join('')}<div class="cx-col"><span class="t-sm-b">Total</span><span class="t-strong">${jt(c.totalRp)}</span></div></div></div>`; }).join('') || '<span class="t-sm">Belum ada group brand yang diikuti.</span>'}`;
+                  <div class="cx-pgrid">${pay.map(([l, v]) => `<div class="cx-col"><span class="t-sm-b">${l}</span><span class="t-strong">${jt(v)}</span></div>`).join('')}</div></div>`; }).join('') || '<span class="t-sm">Belum ada group brand yang diikuti.</span>'}`;
           }
-          // ---- 4 · Fixed Rebate Detail (budget untuk seluruh group brand yang diikuti)
+          // ---- 4 · Fixed Rebate Detail (mockup S20 Form 4 / Group): budget gabungan; customer group pilih toko + periode pencairan per toko
           if (key === 'fr') {
             const sum = (k) => tg.reduce((a, c) => a + c[k], 0);
             const usedAll = sum('used'); const budAll = sum('frBudget'); const overB = usedAll > budAll + 0.5;
-            const bOpts = tg.flatMap((c) => c.g.members.concat(c.g.others || []).map((b) => [c.g.id, b]));
-            const mine = (sec) => tg.flatMap((c) => (S.units[c.g.id].plan[sec] || []).map((x, j) => ({ c, x, j }))).filter(({ x }) => !GRP || x.store === S.rentStore);
+            const rowsOf = (sec) => tg.flatMap((c) => (S.units[c.g.id].plan[sec] || []).map((x, j) => ({ c, x, j })));
             const at = (c, sec, j) => `data-g="${c.g.id}" data-sec="${sec}" data-j="${j}"`;
             const kk = (c, sec, j, f) => `data-k="${sec}${c.g.id}_${j}_${f}"`;
             const need = (bad) => (bad ? 'need' : '');
-            const brandF = ({ c, x, j }, sec) => `<label class="cx-field"><span class="cx-label">Brand</span><select class="cx-in md" data-chg="plBrand" ${at(c, sec, j)} aria-label="Brand">${bOpts.map(([g, b]) => `<option value="${g}|${esc(b)}" ${g === c.g.id && (x.brand || c.g.members[0]) === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></label>`;
-            const del = ({ c, j }, sec) => `<button type="button" class="cx-icon-btn" style="margin-bottom:6px" aria-label="Hapus baris" data-on="plDel" ${at(c, sec, j)}>${ico.x}</button>`;
+            const del = ({ c, j }, sec) => `<button type="button" class="cx-icon-btn" style="margin-bottom:8px" aria-label="Hapus baris" data-on="plDel" ${at(c, sec, j)}>${ico.x}</button>`;
             const months = ({ c, x, j }, sec) => `<label class="cx-field"><span class="cx-label">Mulai</span>${monthSel_(x.from, `data-chg="pl" ${at(c, sec, j)} data-f="from" aria-label="Mulai"`)}</label><label class="cx-field"><span class="cx-label">Sampai</span>${monthSel_(x.to, `data-chg="pl" ${at(c, sec, j)} data-f="to" aria-label="Sampai"`)}</label>`;
-            const rp = ({ c, x, j }, sec) => `<input class="cx-in md ${need(!rpNum(x.val))}" ${kk(c, sec, j, 'v')} data-chg="plRp" ${at(c, sec, j)} inputmode="numeric" placeholder="Rp" value="${esc(x.val)}" aria-label="Nilai (Rp)">`;
+            const rp = ({ c, x, j }, sec, opt) => `<input class="cx-in md ${opt ? '' : need(!rpNum(x.val))}" ${kk(c, sec, j, 'v')} data-chg="plRp" ${at(c, sec, j)} inputmode="numeric" placeholder="${opt ? '0' : 'Rp'}" value="${esc(x.val)}" aria-label="Nilai (Rp)">`;
             const payOpts = [set.semester && 'Semester', set.yearly && 'Yearly'].filter(Boolean);
-            const rentRows = mine('rent').map((o) => { const { c, x, j } = o; const payV = x.pay || payOpts[0] || 'Yearly';
-              return `<div class="cx-frblock"><div class="cx-frrow" style="grid-template-columns:130px minmax(0,1.3fr) minmax(0,1fr) 104px 104px 32px">${brandF(o, 'rent')}
-                  <label class="cx-field"><span class="cx-label">Objek sewa</span><select class="cx-in md" data-chg="pl" ${at(c, 'rent', j)} data-f="obj" aria-label="Objek sewa">${F.rent.items.concat(F.rent.items.includes(x.obj) ? [] : [x.obj]).map((v) => `<option ${v === x.obj ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+            const paySel = (val, attrs) => `<select class="cx-in md" ${attrs}>${payOpts.concat(payOpts.includes(val) ? [] : [val]).map((v) => `<option ${v === val ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+            const rents = rowsOf('rent').filter(({ x }) => !GRP || x.store === S.rentStore);
+            const rentRows = rents.map((o, n) => { const { c, x, j } = o; const payV = x.pay || payOpts[0] || 'Yearly';
+              const foto = `<div class="cx-field"><span class="t-sm-b">Foto / attachment</span><div class="cx-row" style="gap:8px;min-height:36px"><label class="cx-btn cx-s" style="margin:0">Unggah Foto<input type="file" accept="image/*,.pdf" hidden data-chg="plFile" ${at(c, 'rent', j)}></label>
+                ${(x.files || []).map((f, fi) => `<span class="cx-tag plain" title="${esc(f)}" style="max-width:200px"><span style="overflow:hidden;text-overflow:ellipsis">${esc(f)}</span><button type="button" style="border:0;background:none;padding:0;cursor:pointer;color:#304DDE;display:inline-flex" aria-label="Hapus ${esc(f)}" data-on="plFileDel" ${at(c, 'rent', j)} data-fi="${fi}">${ico.x}</button></span>`).join('') || tag('Belum ada foto', 'plain')}</div></div>`;
+              const pos = `<label class="cx-field"><span class="cx-label">Deskripsi posisi</span><input class="cx-in md" ${kk(c, 'rent', j, 'p')} data-chg="pl" ${at(c, 'rent', j)} data-f="pos" placeholder="Mis. lantai 1, dekat pintu masuk" value="${esc(x.pos || '')}" aria-label="Deskripsi posisi"></label>`;
+              return `<div class="cx-frblock"><div class="cx-frrow" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,0.9fr) minmax(0,0.9fr) 32px">
+                  <label class="cx-field"><span class="cx-label">Objek sewa ${n + 1}</span><select class="cx-in md" data-chg="pl" ${at(c, 'rent', j)} data-f="obj" aria-label="Objek sewa ${n + 1}">${F.rent.items.concat(F.rent.items.includes(x.obj) ? [] : [x.obj]).map((v) => `<option ${v === x.obj ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
                   <label class="cx-field"><span class="cx-label">Nilai (Rp)</span>${rp(o, 'rent')}</label>${months(o, 'rent')}${del(o, 'rent')}</div>
-                <div class="cx-frrow" style="grid-template-columns:130px minmax(0,1fr) minmax(0,1.3fr)">
-                  <label class="cx-field"><span class="cx-label">Periode pencairan</span><select class="cx-in md" data-chg="pl" ${at(c, 'rent', j)} data-f="pay" aria-label="Periode pencairan">${payOpts.concat(payOpts.includes(payV) ? [] : [payV]).map((v) => `<option ${v === payV ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-                  <div class="cx-field"><span class="cx-label">Foto / attachment</span><div class="cx-row" style="gap:8px;min-height:36px"><label class="cx-btn cx-s" style="margin:0">Unggah Foto<input type="file" accept="image/*,.pdf" hidden data-chg="plFile" ${at(c, 'rent', j)}></label>
-                    ${(x.files || []).map((f, fi) => `<span class="cx-tag plain" title="${esc(f)}" style="max-width:200px"><span style="overflow:hidden;text-overflow:ellipsis">${esc(f)}</span><button type="button" style="border:0;background:none;padding:0;cursor:pointer;color:#304DDE;display:inline-flex" aria-label="Hapus ${esc(f)}" data-on="plFileDel" ${at(c, 'rent', j)} data-fi="${fi}">${ico.x}</button></span>`).join('') || tag('Belum ada foto', 'plain')}</div></div>
-                  <label class="cx-field"><span class="cx-label">Deskripsi posisi</span><input class="cx-in md" ${kk(c, 'rent', j, 'p')} data-chg="pl" ${at(c, 'rent', j)} data-f="pos" placeholder="Mis. lantai 1, dekat pintu masuk" value="${esc(x.pos || '')}" aria-label="Deskripsi posisi"></label></div></div>`; }).join('');
-            const valOrNote = (o, sec, objToo) => { const { c, x, j } = o; const lbl = x.on ? 'Nilai (Rp)' : 'Catatan';
-              return `<div class="cx-field"><span class="cx-between" style="gap:8px"><span class="cx-label">${lbl}</span><button type="button" class="cx-link" style="font-size:12px" data-on="plTg" ${at(c, sec, j)}>${x.on ? 'Tanpa nilai' : 'Bernilai'}</button></span>
-                ${x.on ? rp(o, sec) : `<input class="cx-in md ${need(!String(x.note || '').trim())}" ${kk(c, sec, j, 'n')} data-chg="pl" ${at(c, sec, j)} data-f="note" placeholder="${objToo ? 'Keterangan' : 'Keterangan aktivitas'}" value="${esc(x.note || '')}" aria-label="Catatan">`}</div>`; };
-            const actRows = mine('act').map((o) => { const { c, x, j } = o; return `<div class="cx-frblock"><div class="cx-frrow" style="grid-template-columns:130px minmax(0,1.2fr) minmax(0,1.2fr) 104px 104px 32px">${brandF(o, 'act')}
+                ${GRP ? `<div class="cx-frrow" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)">${foto}${pos}</div>`
+                  : `<div class="cx-frrow" style="grid-template-columns:minmax(0,0.8fr) minmax(0,1fr) minmax(0,1.3fr)"><label class="cx-field"><span class="cx-label">Periode pencairan</span>${paySel(payV, `data-chg="pl" ${at(c, 'rent', j)} data-f="pay" aria-label="Periode pencairan"`)}</label>${foto}${pos}</div>`}</div>`; }).join('');
+            const actRows = rowsOf('act').map((o) => { const { c, x, j } = o; return `<div class="cx-frblock"><div class="cx-frrow" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,0.9fr) minmax(0,0.9fr) 32px">
                 <label class="cx-field"><span class="cx-label">Jenis aktivitas</span><select class="cx-in md" data-chg="pl" ${at(c, 'act', j)} data-f="type" aria-label="Jenis aktivitas">${F.act.items.concat(F.act.items.includes(x.type) ? [] : [x.type]).map((v) => `<option ${v === x.type ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-                ${valOrNote(o, 'act')}${months(o, 'act')}${del(o, 'act')}</div></div>`; }).join('');
-            const othRows = mine('oth').map((o) => { const { c, x, j } = o; return `<div class="cx-frblock"><div class="cx-frrow" style="grid-template-columns:130px minmax(0,1.6fr) minmax(0,1fr) 32px">${brandF(o, 'oth')}
-                ${x.on ? `<label class="cx-field"><span class="cx-label">Objek</span><input class="cx-in md ${need(!String(x.obj || '').trim())}" ${kk(c, 'oth', j, 'o')} data-chg="pl" ${at(c, 'oth', j)} data-f="obj" placeholder="Mis. hadiah member" value="${esc(x.obj || '')}" aria-label="Objek"></label>` : '<span></span>'}
-                ${valOrNote(o, 'oth', true)}${del(o, 'oth')}</div></div>`; }).join('');
-            const block = (on, sec, title, desc, rowsH, what) => (!on ? '' : `<div class="cx-sub" style="gap:0"><div class="cx-col" style="padding-bottom:8px"><span class="t-h5">${title}</span><span class="t-sm">${desc}</span></div>
-              ${rowsH || `<span class="t-sm" style="padding:12px 0;border-top:1px solid #EBEBEB">Belum ada ${what}${GRP ? ` untuk ${esc(storeName(S.rentStore))}` : ''}.</span>`}
+                <div class="cx-field"><span class="cx-between" style="gap:8px;flex-wrap:nowrap"><span class="cx-label">${x.on ? 'Nilai (Rp)' : 'Catatan'}</span><button type="button" class="cx-link" style="font-size:12px" data-on="plTg" ${at(c, 'act', j)} title="${x.on ? 'Ganti ke catatan (tanpa nilai)' : 'Ganti ke nilai (Rp)'}">${x.on ? 'Teks' : 'Rp'}</button></span>
+                  ${x.on ? rp(o, 'act') : `<input class="cx-in md ${need(!String(x.note || '').trim())}" ${kk(c, 'act', j, 'n')} data-chg="pl" ${at(c, 'act', j)} data-f="note" placeholder="Keterangan aktivitas" value="${esc(x.note || '')}" aria-label="Catatan">`}</div>
+                ${months(o, 'act')}${del(o, 'act')}</div></div>`; }).join('');
+            const othRows = rowsOf('oth').map((o) => { const { c, x, j } = o; return `<div class="cx-frblock"><div class="cx-frrow" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 32px">
+                <label class="cx-field"><span class="cx-label">Objek / Keterangan</span><input class="cx-in md ${need(!String(x.obj || x.note || '').trim())}" ${kk(c, 'oth', j, 'o')} data-chg="pl" ${at(c, 'oth', j)} data-f="obj" placeholder="Mis. hadiah pencapaian target toko" value="${esc(x.obj || x.note || '')}" aria-label="Objek / Keterangan"></label>
+                <label class="cx-field"><span class="cx-label">Nilai (Rp) · opsional</span>${rp(o, 'oth', true)}</label>${del(o, 'oth')}</div></div>`; }).join('');
+            const block = (on, sec, title, desc, inner, rowsH, what) => (!on ? '' : `<div class="cx-sub" style="gap:0"><div class="cx-col" style="padding-bottom:12px"><span class="t-h5">${title}</span><span class="t-sm">${desc}</span></div>${inner || ''}
+              ${rowsH || `<span class="t-sm" style="padding:12px 0;border-top:1px solid #EBEBEB">Belum ada ${what}.</span>`}
               <div style="padding-top:12px;border-top:1px solid #EBEBEB"><button type="button" class="cx-btn cx-s" data-on="plAdd" data-sec="${sec}">Tambah Baris</button></div></div>`);
-            const perStore = !GRP ? '' : part.codes.map((code) => { const v = tg.reduce((a, c) => { const Q = S.units[c.g.id].plan; return a + (F.rent.on ? Q.rent.filter((x) => x.store === code).reduce((s_, x) => s_ + rpNum(x.val), 0) : 0) + (F.act.on ? Q.act.filter((x) => x.store === code && x.on).reduce((s_, x) => s_ + rpNum(x.val), 0) : 0) + (F.oth.on ? Q.oth.filter((x) => x.store === code && x.on).reduce((s_, x) => s_ + rpNum(x.val), 0) : 0); }, 0);
-              return `<span style="${code === S.rentStore ? 'color:#304DDE' : ''}"><b>${esc(storeName(code))}</b> ${jt(v)}</span>`; }).join(' · ');
+            const storeRent = (code) => { const xs = rowsOf('rent').filter(({ x }) => x.store === code); return { n: xs.length, v: xs.reduce((a, { x }) => a + rpNum(x.val), 0) }; };
+            const curPay = (rents[0] && rents[0].x.pay) || (S.payStore && S.payStore[S.rentStore]) || payOpts[0] || 'Yearly';
+            const grpBar = !GRP ? '' : `<div class="cx-soft" style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;padding:16px;margin-bottom:8px">
+                <label class="cx-field"><span class="cx-label">Cust ID (Toko)</span><select class="cx-in md" data-chg="rentStore" aria-label="Pilih toko">${part.codes.map((code) => `<option value="${esc(code)}" ${code === S.rentStore ? 'selected' : ''}>${esc(code)} · ${esc(storeName(code))}</option>`).join('')}</select></label>
+                <label class="cx-field"><span class="cx-label">Periode pencairan</span>${paySel(curPay, 'data-chg="payStore" aria-label="Periode pencairan toko"')}</label></div>
+              <span class="t-sm" style="padding-bottom:8px">${esc(storeName(S.rentStore))}: ${storeRent(S.rentStore).n} objek sewa · total ${jt(storeRent(S.rentStore).v)}. Periode pencairan berlaku untuk semua objek sewa di toko ini.</span>`;
             body = `<div class="cx-col"><h2 class="t-h4">Fixed Rebate Detail · ${esc(FRN)}</h2><span class="t-sm">Rincikan penggunaan fixed rebate. Total bernilai tidak boleh melebihi budget.</span></div>
-              <div class="cx-soft" style="gap:10px"><div class="cx-between"><span class="t-strong">Total bernilai ${jt(usedAll)} dari budget ${jt(budAll)}</span>${overB ? tag('Melebihi budget', 'warn') : tag('Dalam budget', 'ok')}</div>
+              <div class="cx-soft" style="gap:10px;border:1px solid #D6D6D6"><div class="cx-between"><span class="t-strong">Total bernilai ${jt(usedAll)} dari budget ${jt(budAll)}</span>${overB ? tag('Melebihi budget', 'err') : tag('Dalam budget', 'ok')}</div>
                 <div style="height:8px;border-radius:4px;background:#EBEBEB;overflow:hidden" role="img" aria-label="Pemakaian budget"><div style="height:100%;width:${budAll > 0 ? Math.min(100, usedAll / budAll * 100) : usedAll > 0 ? 100 : 0}%;background:${overB ? '#E6001C' : '#304DDE'}"></div></div>
-                <span class="t-sm">${[F.rent.on && `Visibility Rent ${jt(sum('rentSum'))}`, F.act.on && `Aktivitas ${jt(sum('actSum'))}`, F.oth.on && `Lainnya ${jt(sum('othSum'))}`].filter(Boolean).join(' · ')}</span>
-                <span class="t-sm">Budget per group brand: ${tg.map((c) => `${esc(c.g.name)} ${jt(c.frBudget)}`).join(' · ') || '—'}</span></div>
-              ${GRP ? `<div class="cx-row" style="align-items:flex-end;gap:8px 16px"><label class="cx-field" style="width:320px;max-width:100%"><span class="cx-label">Cust ID (Toko)</span><select class="cx-in md" data-chg="rentStore" aria-label="Pilih toko">${part.codes.map((code) => `<option value="${esc(code)}" ${code === S.rentStore ? 'selected' : ''}>${esc(code)} · ${esc(storeName(code))}</option>`).join('')}</select></label>
-                <span class="t-sm" style="padding-bottom:10px">Rincian per toko: ${perStore}</span></div>` : ''}
-              ${!tg.length ? '<span class="t-sm">Belum ada group brand yang diikuti.</span>' : `${block(F.rent.on, 'rent', 'Visibility Rent', 'Brand, objek sewa, nilai (Rp), periode sewa, dan periode pencairan. Nilai selalu wajib.', rentRows, 'sewa')}
-              ${block(F.act.on, 'act', 'Aktivitas', 'Jenis aktivitas dan periode. Pilih bernilai (Rp) atau cukup teks.', actRows, 'aktivitas')}
-              ${block(F.oth.on, 'oth', 'Lainnya', 'Bernilai (objek dan nilai) atau cukup keterangan.', othRows, 'baris lain')}`}`;
+                <span class="t-sm">${[F.rent.on && `Visibility Rent ${jt(sum('rentSum'))}`, F.act.on && `Aktivitas ${jt(sum('actSum'))}`, F.oth.on && sum('othSum') > 0 && `Lainnya ${jt(sum('othSum'))}`].filter(Boolean).join(' · ')}</span>
+                ${GRP ? `<span class="t-sm">Total Visibility Rent per toko: ${part.codes.map((code) => { const s_ = storeRent(code); return `${esc(storeName(code))} ${jt(s_.v)} (${s_.n} objek)`; }).join(' · ')}</span>` : ''}</div>
+              ${overB ? `<div class="cx-alert err"><span class="ic">!</span><div><b>Melebihi budget</b>Total bernilai ${jt(usedAll)} melebihi budget ${jt(budAll)}. Kurangi nilai, atau isi alasan di langkah Tinjau dan Ajukan.</div></div>` : ''}
+              ${!tg.length ? '<span class="t-sm">Belum ada group brand yang diikuti.</span>' : `${block(F.rent.on, 'rent', 'Visibility Rent', GRP ? 'Pilih toko, lalu isi objek sewa, nilai (Rp), dan periode. Nilai selalu wajib.' : 'Objek sewa, nilai (Rp), dan periode. Nilai selalu wajib.', grpBar, rentRows, GRP ? `objek sewa untuk ${esc(storeName(S.rentStore))}` : 'objek sewa')}
+              ${block(F.act.on, 'act', 'Aktivitas', 'Jenis aktivitas dan periode. Pilih bernilai (Rp) atau cukup teks.', '', actRows, 'aktivitas')}
+              ${block(F.oth.on, 'oth', 'Lainnya', 'Baris bebas. Nilai (Rp) opsional; kosongkan bila cukup keterangan.', '', othRows, 'baris lain')}`}`;
           }
-          // ---- 5 · Tinjau dan Ajukan
+          // ---- 5 · Tinjau dan Ajukan (mockup S21): ringkasan, pengecekan, tahap selanjutnya
           if (key === 'review') {
-            const facts = L.factsOf(p, ch, calc, checks); const meta = L.condMeta('REGISTRATION');
-            const layers = ch.layers.REGISTRATION || [];
-            const used = []; layers.forEach((l) => { if (l.rule === 'IF') l.conds.forEach((c) => { if (!used.includes(c.code)) used.push(c.code); }); });
             const live = ro && r && r.route && r.route.length && r.status !== 'DRAFT';
-            const rt = live ? r.route : L.buildRoute('REGISTRATION', layers, facts);
+            const rt = live ? r.route : L.buildRoute('REGISTRATION', ch.layers.REGISTRATION || [], L.factsOf(p, ch, calc, checks));
             const roles = rt.filter((s) => s.status === 'RUN').map((s) => L.ROLES[s.role] || s.role);
-            const stepTag = (s, i) => { const l = layers[i] || {}; const cur = live && L.currentStep(r) === s;
-              if (s.status === 'SKIP') return tag('Dilewati'); if (s.status === 'MERGED') return tag(`Digabung dengan layer ${s.mergedWith}`, 'plain');
-              if (live && s.decision === 'APPROVED') return tag('Disetujui', 'ok'); if (live && s.decision === 'RETURNED') return tag('Dikembalikan', 'err');
-              if (cur && r.status === 'IN_APPROVAL') return tag('Menunggu', 'warn'); return (s.rule || l.rule) === 'IF' ? tag('Berjalan', 'ok') : tag('Wajib', 'info'); };
-            const whyOf = (s, i) => { const l = layers[i]; if (s.status === 'SKIP') return 'Kondisi layer tidak terpenuhi.'; if ((s.rule || (l || {}).rule) !== 'IF') return 'Selalu berjalan.';
-              const hits = l && !live ? l.conds.filter((c) => L.testCond(meta, c, facts)).map((c) => (meta[c.code] || {}).label) : null; return hits ? `Karena: ${hits.join(', ')}.` : s.why; };
-            const route = `<div class="cx-sub" style="gap:12px"><div class="cx-col"><span class="t-h5">Rute Approval: ${esc(roles.join(' → ') || 'tidak ada layer yang berjalan')}</span><span class="t-sm">${live ? 'Rute saat pengajuan diajukan.' : 'Dihitung dari hasil pengecekan pengajuan ini.'}</span></div>
-              ${used.length && !live ? `<div class="cx-col" style="gap:8px"><span class="t-sm-b">Hasil Pengecekan</span>${used.map((code) => { const m = meta[code]; if (!m) return '';
-                return m.type === 'num' ? `<span class="t-sm">${esc(m.label)}: <b>${isFinite(facts[code]) ? fp(facts[code]) + m.unit : '—'}</b></span>` : `<label class="cx-check" style="cursor:default"><input type="checkbox" disabled ${facts[code] ? 'checked' : ''}><span>${esc(m.label)}</span></label>`; }).join('')}</div><hr class="cx-hr">` : ''}
-              ${rt.map((s, i) => `<div class="cx-row" style="flex-wrap:nowrap;align-items:flex-start"><span class="cx-numdot ${s.status === 'RUN' ? 'solid' : 'off'}">${s.n || i + 1}</span><div class="cx-col" style="gap:6px"><span class="t-strong">${esc(L.ROLES[s.role] || s.role)}</span><span>${stepTag(s, i)}</span><span class="t-sm">${esc(whyOf(s, i))}</span>
-                ${live && s.by ? `<span class="t-sm">${esc(userName(s.by))} · ${L.dateTxt(s.at)}${s.comment ? ` · "${esc(s.comment)}"` : ''}</span>` : ''}</div></div>`).join('') || '<span class="t-sm">Layer approval belum disetup.</span>'}</div>`;
+            const cur = live ? L.currentStep(r) : rt.find((s) => s.status === 'RUN');
             const chkRows = checks.map((c) => { const st = sIdx(CHECK_STEP[c.code]); const val = String(S.reasons[c.key] || '');
               const kindTag = c.kind === 'hard' ? tag('Memblokir pengajuan', 'err') : c.kind === 'appr' ? tag('Alasan wajib', 'warn') : tag('Alasan opsional', 'plain');
               const right = c.kind === 'hard' ? `<div class="cx-col" style="justify-content:center">${!ro && st >= 0 ? `<button type="button" class="cx-link" style="align-self:flex-start" data-on="go" data-s="${st}">Perbaiki di langkah ${st + 1}</button>` : ''}</div>`
                 : ro ? `<div class="cx-col"><span class="t-sm-b">Alasan CBD</span><span class="t-body">${esc(val || '—')}</span></div>`
-                : `<label class="cx-field"><span class="cx-label">Alasan${c.kind === 'appr' ? '<span class="req">*</span>' : ' (opsional)'}</span><input class="cx-in md ${c.kind === 'appr' && !val.trim() ? 'need' : ''}" data-k="rs${c.key}" data-inp="reason" data-chg="noop" data-key="${c.key}" data-need="${c.kind === 'appr' ? 1 : ''}" value="${esc(val)}" placeholder="${c.kind === 'appr' ? 'Tulis alasan untuk approver' : 'Tambahkan alasan bila perlu'}"></label>`;
-              return `<div class="cx-chkrow"><div class="cx-col" style="gap:6px"><span class="t-strong">${esc(CHECK_TITLE[c.code] || c.label)}</span><span class="t-sm">${c.unit !== 'Pengajuan' ? esc(c.unit) + ': ' : ''}${esc(c.label)}</span><span>${kindTag}</span></div>${right}</div>`; }).join('');
+                : `<label class="cx-field"><span class="cx-label">Alasan${c.kind === 'appr' ? '' : ' (opsional)'}</span><input class="cx-in ${c.kind === 'appr' && !val.trim() ? 'bad' : ''}" data-k="rs${c.key}" data-inp="reason" data-chg="noop" data-key="${c.key}" data-need="${c.kind === 'appr' ? 1 : ''}" value="${esc(val)}" placeholder="${c.kind === 'appr' ? 'Tulis alasan untuk approver' : 'Tambahkan alasan bila perlu'}">${c.kind === 'appr' && !val.trim() ? '<span class="cx-err">Alasan wajib diisi.</span>' : ''}</label>`;
+              return `<div class="cx-chkrow"><div class="cx-col" style="gap:8px"><span class="t-strong">${esc(CHECK_TITLE[c.code] || c.label)}</span>${c.unit !== 'Pengajuan' || c.code !== 'BRAND_EXCLUDED' ? `<span class="t-sm">${c.unit !== 'Pengajuan' ? esc(c.unit) + ': ' : ''}${esc(c.label)}</span>` : ''}<span>${kindTag}</span></div>${right}</div>`; }).join('');
+            const next = live ? `<span>${tag(L.REG_STATUS[r.status][0], TAGK[L.REG_STATUS[r.status][1]])}</span><span class="t-sm">${esc(statusNote({ r }) || '')}</span>`
+              : roles.length ? `<span>${tag(`Menunggu approval ${L.ROLES[cur.role] || cur.role}`, 'info')}</span><span class="t-sm">Setelah diajukan, pendaftaran masuk ke approval ${esc(roles.join(', lalu '))}.</span>`
+              : `<span>${tag('Menunggu MoU', 'info')}</span><span class="t-sm">Tidak ada layer approval yang berjalan: setelah diajukan, toko langsung menunggu generate MoU.</span>`;
             body = `<div class="cx-col"><h2 class="t-h4">Tinjau dan Pengecekan</h2><span class="t-sm">Periksa ringkasan dan isi alasan untuk pengecekan yang mewajibkannya sebelum mengajukan.</span></div>
-              <div class="cx-table"><table><thead><tr><th>Group brand</th><th>Kelas dan Tier</th><th class="num">Target yearly</th><th class="num">Total rate</th><th class="num">Rebate estimasi</th></tr></thead><tbody>
-                ${tg.map((c) => { const tn = set.yearly ? c.tierY : c.tierS; return `<tr><td><b>${esc(c.g.name)}</b></td><td>${c.k ? `Kelas ${esc(c.k.code)} · ${tn >= 0 ? 'Tier ' + (tn + 1) : 'di bawah tier'}` : 'Di luar kelas'}</td><td class="num">${jt(c.annual)}</td><td class="num">${pc(c.total)}</td><td class="num"><b>${jt(c.totalRp)}</b></td></tr>`; }).join('')
+              <div class="cx-table"><table><thead><tr><th>Group brand</th><th>Kelas dan Tier</th><th>Target yearly</th><th>Total rate</th><th>${FRon ? `Rebate ${esc(FRN)}` : 'Rebate estimasi'}</th></tr></thead><tbody>
+                ${tg.map((c) => { const tn = set.yearly ? c.tierY : c.tierS; return `<tr><td class="t-strong">${esc(c.g.name)}</td><td>${c.k ? `Kelas ${esc(c.k.code)} · ${tn >= 0 ? 'Tier ' + (tn + 1) : 'di bawah tier'}` : 'Di luar kelas'}</td><td>${jt(c.annual)}</td><td>${pc(c.total)}</td><td class="t-strong">${jt(FRon ? c.frBudget : c.totalRp)}</td></tr>`; }).join('')
                   || '<tr><td colspan="5" class="t-sm">Belum ada group brand yang diikuti.</td></tr>'}</tbody></table></div>
-              <div class="cx-sub" style="gap:0"><div class="cx-between" style="padding-bottom:8px"><span class="t-h5">Pengecekan</span>${hard.length ? tag(`${hard.length} memblokir`, 'err') : missing ? tag(`${missing} alasan belum diisi`, 'warn') : checks.length ? tag(`${checks.length} temuan`, 'plain') : tag('Tidak ada temuan', 'ok')}</div>
-                ${chkRows || '<span class="t-sm" style="padding:12px 0;border-top:1px solid #EBEBEB">Tidak ada temuan. Semua nilai sesuai rekomendasi dan batas.</span>'}</div>
-              ${route}`;
+              <div class="cx-sub" style="gap:0"><span class="t-h5" style="padding-bottom:12px">Pengecekan</span>
+                ${chkRows || '<span class="t-sm" style="padding:14px 0;border-top:1px solid #EBEBEB">Lolos tanpa pengecekan. Semua nilai sesuai rekomendasi dan batas.</span>'}</div>
+              <div class="cx-sub" style="gap:8px"><span class="t-h5">Tahap Selanjutnya</span>${next}</div>`;
           }
           // ---- Ringkasan & panel samping
           const totT = tg.reduce((a, c) => a + c.annual, 0); const usedAll = tg.reduce((a, c) => a + c.used, 0); const frT = tg.reduce((a, c) => a + c.frBudget, 0);
@@ -288,17 +301,17 @@
             <span class="t-sm">${(r.files || []).length ? (r.files || []).map((f) => esc(f.name)).join(', ') : 'Belum ada berkas diunggah.'}</span><button type="button" class="cx-btn cx-s" style="align-self:flex-start" data-on="mouDl">Unduh MoU</button></section>`);
           // ---- kepala, banner status, navigasi
           const stt = r ? L.REG_STATUS[r.status] : L.REG_STATUS.NEW;
-          const head = X.head({ back: backHref, title: esc(part.name), tagHtml: tag(r ? stt[0] : 'Draft', r ? TAGK[stt[1]] : '') + (viaExc ? ' ' + tag('Toko exception', 'warn') : ''), sub: esc(part.code), sub2: `${esc(p.name)} · ${esc(L.channelOf(ch.channel_code).name)} · ${esc(part.dc)}${r && r.revision > 1 ? ` · revisi ${r.revision}` : ''}`,
-            actions: mode === 'edit' ? `${r ? '<button type="button" class="cx-btn cx-t" data-on="cancel">Batalkan Pendaftaran</button>' : ''}<button type="button" class="cx-btn cx-s" data-on="draft">Simpan Draft</button>` : '' });
+          const head = X.head({ back: backHref, title: esc(part.name), tagHtml: tag(r ? stt[0] : 'Draft', r ? TAGK[stt[1]] : '') + (GRP ? ' ' + tag('Group', 'info plain') : '') + (viaExc ? ' ' + tag('Toko whitelist', 'warn') : ''), sub: `${esc(part.code)}${GRP ? ` · ${part.codes.length} toko` : ''}${r && r.revision > 1 ? ` · revisi ${r.revision}` : ''}`,
+            actions: mode === 'edit' ? `<button type="button" class="cx-btn cx-t" data-on="cancel">Batalkan Pendaftaran</button><button type="button" class="cx-btn cx-s" data-on="draft">Simpan Draft</button>` : '' });
           let banner = '';
           if (r && r.status === 'RETURNED') { const s = r.route.find((x) => x.decision === 'RETURNED'); const who = r.dc_return ? 'Admin Sales DC' : s ? L.ROLES[s.role] || s.role : ''; const note = r.dc_return ? r.dc_return.note : s ? s.comment : '';
             banner = `<div class="cx-alert err"><span class="ic">!</span><div><b>Dikembalikan ${esc(who)}</b>${esc(note)} Perbaiki lalu ajukan ulang.</div></div>`; }
           else if (r && ro) banner = `<div class="cx-alert info"><span class="ic">i</span><div><b>${esc(stt[0])}</b>${esc(statusNote({ r }) || '')}</div></div>`;
           const blockText = hard.length ? `Perbaiki ${hard.length} temuan yang memblokir.` : missing ? `Isi alasan untuk ${missing} pengecekan.` : 'Siap diajukan.';
           const nav = `<div class="cx-between" style="padding-top:20px;border-top:1px solid #EBEBEB">${S.step > 0 ? '<button type="button" class="cx-btn cx-s lg" data-on="prev">Kembali</button>' : `<a class="cx-btn cx-s lg" href="${backHref}">Kembali ke Daftar</a>`}
-            ${S.step < LAST ? `<button type="button" class="cx-btn cx-p lg" data-on="next">Lanjut: ${esc(STEPS[S.step + 1][1])}</button>`
+            ${S.step < LAST ? (() => { const stop = key === 'target' && tg.some(belowTier); return `<div class="cx-row">${stop ? '<span class="t-sm">Perbaiki group brand yang tidak dapat ikut.</span>' : ''}<button type="button" class="cx-btn cx-p lg" data-on="next" ${stop ? 'disabled' : ''}>Lanjut: ${esc(STEPS[S.step + 1][1])}</button></div>`; })()
               : mode === 'edit' ? `<div class="cx-row"><span class="t-sm" style="color:${blocked ? '#B80016' : '#267346'}">${blockText}</span><button type="button" class="cx-btn cx-p lg" data-on="submit" ${blocked ? 'disabled' : ''}>${r && r.status === 'RETURNED' ? 'Ajukan Ulang' : 'Ajukan Pendaftaran'}</button></div>` : ''}</div>`;
-          return `${head}${banner}${stepper}<div class="cx-layout"><section class="cx-card" style="gap:20px">
+          return `${head}${banner}${stepper}<div class="cx-layout narrow"><section class="cx-card" style="gap:20px">
               <fieldset ${ro ? 'disabled' : ''} class="cx-col" style="gap:16px;border:0;padding:0;margin:0">${body}</fieldset>
               ${S.err.length ? `<div class="cx-alert err"><span class="ic">!</span><div><b>Belum bisa diajukan</b><ul>${S.err.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div></div>` : ''}${nav}</section>
             <aside class="cx-sidecol">${summary}${extra.join('')}</aside></div>`;
@@ -314,7 +327,8 @@
           noop: () => {},
           plAdd: (S, el) => { const g = groups.find((x) => S.units[x.id].joined !== false); if (!g) return false; const P = S.units[g.id].plan; const sec = el.dataset.sec;
             const base = { store: GRP ? S.rentStore : part.codes[0], brand: g.members[0] };
-            if (sec === 'rent') P.rent.push(Object.assign(base, { obj: F.rent.items[0] || '', val: '', from: 'Jan', to: 'Des', pay: set.semester ? 'Semester' : 'Yearly', files: [], pos: '' }));
+            const pay0 = (S.payStore && S.payStore[S.rentStore]) || (set.semester ? 'Semester' : 'Yearly');
+            if (sec === 'rent') P.rent.push(Object.assign(base, { obj: F.rent.items[0] || '', val: '', from: 'Jan', to: 'Des', pay: pay0, files: [], pos: '' }));
             if (sec === 'act') P.act.push(Object.assign(base, { type: F.act.items[0] || '', on: true, val: '', note: '', from: 'Jan', to: 'Des' }));
             if (sec === 'oth') P.oth.push(Object.assign(base, { on: true, obj: '', val: '', note: '' })); },
           plBrand: (S, el) => { const [ng, b] = el.value.split('|'); const g = el.dataset.g; const list = S.units[g].plan[el.dataset.sec]; const row = list[Number(el.dataset.j)]; row.brand = b;
@@ -326,9 +340,10 @@
           plFile: (S, el) => { const f = el.files && el.files[0]; if (!f) return false; const x = S.units[el.dataset.g].plan.rent[Number(el.dataset.j)]; x.files = (x.files || []).concat(f.name); },
           plFileDel: (S, el) => { S.units[el.dataset.g].plan.rent[Number(el.dataset.j)].files.splice(Number(el.dataset.fi), 1); },
           rentStore: (S, el) => { S.rentStore = el.value; },
+          payStore: (S, el) => { S.payStore = S.payStore || {}; S.payStore[S.rentStore] = el.value; for (const u of Object.values(S.units)) u.plan.rent.forEach((x) => { if (x.store === S.rentStore) x.pay = el.value; }); },
           draft: (S) => { saveReg(S, p, ch, part, r, viaExc, false); return false; },
           submit: (S) => { const e = saveReg(S, p, ch, part, r, viaExc, true); if (e) { S.err = e; } else return false; },
-          cancel: () => { if (!confirm('Batalkan pendaftaran ini? Data pendaftaran tidak bisa diajukan lagi.')) return false; L.setStatus(r, 'CANCELLED', 'Dibatalkan CBD', UI.currentUser().id); DB.save(); flash('success', 'Pendaftaran dibatalkan.'); go('/pendaftaran'); return false; },
+          cancel: () => { if (!r) { go('/pendaftaran'); return false; } if (!confirm('Batalkan pendaftaran ini? Data pendaftaran tidak bisa diajukan lagi.')) return false; L.setStatus(r, 'CANCELLED', 'Dibatalkan CBD', UI.currentUser().id); DB.save(); flash('success', 'Pendaftaran dibatalkan.'); go('/pendaftaran'); return false; },
         }, sideOn(p, ch, part, r, mode, user, back)),
       });
     };
@@ -376,7 +391,7 @@
     const st = r ? r.status : 'NEW';
     const canEdit = user.role === 'CBD' && ['NEW', 'DRAFT', 'RETURNED'].includes(st);
     if (!r && user.role !== 'CBD') UI.fail('Belum didaftarkan', 'Toko ini belum didaftarkan CBD.');
-    if (!r) { const rs = rowStatus(p, part); if (!rs || rs.blocked) UI.fail('Tidak bisa didaftarkan', rs && rs.blocked ? rs.blocked : 'Baseline toko di bawah kelas terendah. Admin HO dapat mengajukannya lewat Toko Exception.'); }
+    if (!r) { const rs = rowStatus(p, part); if (!rs || rs.blocked) UI.fail('Tidak bisa didaftarkan', rs && rs.blocked ? rs.blocked : 'Baseline toko di bawah kelas terendah. Admin HO dapat mengajukannya lewat Toko Whitelist.'); }
     return X.page(`Pendaftaran · ${part.name}`, regForm(p, ch, part, r, canEdit ? 'edit' : 'view', user));
   });
 
@@ -415,127 +430,66 @@
     return X.page(`Approval · ${r.name}`, regForm(p, ch, Object.assign({}, part, { codes: r.codes }), r, mode, user));
   });
 
-  // ---------------------------------------------------------------- 18 · Toko Exception (Admin HO)
+  // ---------------------------------------------------------------- S17 · Toko Whitelist (Admin HO) + S18 Profil Toko
   route('/exception', ({}, q, { user }) => {
-    if (!isHo(user)) UI.fail('Tidak ada akses', 'Toko Exception untuk Admin HO.');
+    if (!isHo(user)) UI.fail('Tidak ada akses', 'Toko Whitelist untuk Admin HO.');
+    const X = L.cx; const { tag, modal } = X;
     const progs = L.programs().filter((p) => !L.programClosed(p) && L.channels(p.id).length);
-    return L.page('Toko Exception', (root) => {
+    const sinceOf = (code) => { const n = String(code).split('').reduce((a, ch) => a + (ch.charCodeAt(0) || 0), 0); return `${MO[n % 12]} ${2019 + (n % 6)}`; };
+    return X.page('Toko Whitelist', (root) => {
       L.view(root, {
-        state: { prog: (progs[0] || {}).id, f: 'all', q: '', dc: '', type: '', ch: '', sel: {}, open: null, note: '', banner: null },
+        state: { prog: (progs[0] || {}).id, q: '', dc: '', ch: '', open: null },
         html: (S) => {
-          const p = L.program(S.prog); if (!p) return '<div class="card pad muted">Belum ada program aktif.</div>';
+          const p = L.program(S.prog); if (!p) return '<div class="cx-card"><span class="t-sm">Belum ada program aktif.</span></div>';
           const all = [];
           for (const part of L.participants()) {
             const ch = chOf(p, part.channel); if (!ch) continue;
             const el = L.eligibility(p, ch, part); if (el.eligible || !el.top) continue;
-            const exc = L.exceptionOf(p.id, part.code);
-            all.push({ part, ch, el, exc, status: !L.regOpen(ch) ? 'closed' : exc ? 'reg' : 'todo' });
+            all.push({ part, ch, el, exc: L.exceptionOf(p.id, part.code), open: L.regOpen(ch) });
           }
-          const META = { todo: ['Belum didaftarkan', 'c-grey'], reg: ['Didaftarkan', 'c-green'], closed: ['Belum dibuka', 'c-grey'] };
-          const scoped = all.filter((x) => !S.dc || x.part.dc === S.dc);
           const qq = S.q.trim().toLowerCase();
-          const vis = scoped.filter((x) => (!S.type || x.part.kind === S.type) && (!S.ch || x.part.channel === S.ch) && (S.f === 'all' || x.status === S.f) && (!qq || (x.part.code + ' ' + x.part.name).toLowerCase().includes(qq)));
-          const selectable = vis.filter((x) => x.status === 'todo'); const selCodes = Object.keys(S.sel).filter((k) => S.sel[k] && all.some((x) => x.part.code === k && x.status === 'todo'));
-          const cnt = (st) => scoped.filter((x) => x.status === st).length;
-          const bar = (ratio) => `<div class="track"><div style="width:${Math.min(100, Math.round(ratio))}%;background:${ratio >= 80 ? '#304DDE' : '#8A9BEF'}"></div></div>`;
-          const cols = 'grid-template-columns: 44px 110px minmax(200px,2fr) 140px 80px 220px 140px 120px;';
-          const opts = [['all', `Semua (${scoped.length})`], ['todo', `Belum didaftarkan (${cnt('todo')})`], ['reg', `Didaftarkan (${cnt('reg')})`], ['closed', `Belum dibuka (${cnt('closed')})`]];
+          const vis = all.filter((x) => (!S.dc || x.part.dc === S.dc) && (!S.ch || x.part.channel === S.ch) && (!qq || (x.part.code + ' ' + x.part.name).toLowerCase().includes(qq)));
+          const sent = all.filter((x) => x.exc).length;
+          const tile = (l, v, d) => `<div class="cx-card" style="padding:20px;gap:6px"><span class="t-sm-b">${l}</span><span style="font:700 24px/32px Lato,sans-serif">${v}</span><span class="t-sm">${d}</span></div>`;
+          let dlg = '';
           const cur = S.open ? all.find((x) => x.part.code === S.open) : null;
-          const det = cur ? L.dialog(cur.part.name, `<span class="muted sm">${esc(cur.part.code)} · ${esc(cur.part.sub)} · ${esc(cur.part.dc)} · ${esc(L.channelOf(cur.part.channel).name)} · ${chip(cur.part.kind, 'c-grey')} ${chip(META[cur.status][0], META[cur.status][1])}</span>
-              <div class="col-f" style="gap:8px"><h3 class="h3" style="font-size:16px">Baseline vs Kelas Terendah</h3><div class="tblbox"><div class="gr" style="display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr 1.2fr"><div class="th">Group brand</div><div class="th">Sell In / bln</div><div class="th">Sell Out / bln</div><div class="th">Min kelas A</div><div class="th">Pencapaian</div>
-              ${cur.el.brands.filter((b) => b.best > 0).map((b) => `<div class="td b">${esc(b.g.name)}</div><div class="td">${fr(b.si)}</div><div class="td">${fr(b.so)}</div><div class="td">${fr(b.min)}</div><div class="td" style="flex-direction:column;align-items:stretch;gap:4px"><span class="b">${Math.round(b.ratio)}%</span>${bar(b.ratio)}<span class="muted">kurang ${fr(Math.max(0, b.min - b.best))}</span></div>`).join('')}</div></div>
-              <span class="muted xs">Pencapaian = baseline tertinggi (Sell In atau Sell Out) dibagi minimum kelas A. Toko yang didaftarkan masuk kelas A untuk group brand yang di bawah kelas A.</span></div>
-              ${cur.status === 'todo' ? `<label class="field lbl">Catatan untuk CBD (opsional)<textarea class="ta" data-k="note" data-inp="note" placeholder="Contoh: toko baru buka, potensi area tinggi, fokus aktivasi Wardah.">${esc(S.note)}</textarea></label>` : ''}
-              ${cur.status === 'reg' ? `<div class="note-g" style="font-size:13px"><span><b>Didaftarkan ${L.dateTxt(cur.exc.at)}.</b> Toko sudah diteruskan ke CBD ${esc(cur.part.dc)} untuk diisi target dan rate.${cur.exc.note ? ` Catatan: ${esc(cur.exc.note)}` : ''}</span></div>` : ''}
-              ${cur.status === 'closed' ? `<div class="note-grey">Pendaftaran channel ${esc(L.channelOf(cur.part.channel).name)} belum dibuka. Toko bisa didaftarkan setelah channel dibuka.</div>` : ''}`,
-            `<button type="button" class="btn btn-s" data-on="closeDlg">Tutup</button>${cur.status === 'todo' ? '<button type="button" class="btn btn-p" data-on="regOne">Daftarkan ke Program</button>' : ''}`, 'w680') : '';
-          return `<div class="between" style="align-items:flex-end"><h1 class="title">Toko Exception</h1><label class="lbl field" style="margin:0">Program<select class="inp" style="width:280px" data-chg="prog">${progs.map((x) => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></label></div>
-            <div class="grid-auto"><div class="card pad-s"><span class="lbl up">Toko exception</span><span class="kpi-v">${scoped.length}</span><span class="muted xs">di ${esc(S.dc || 'semua DC')}</span></div>
-              <div class="card pad-s"><span class="lbl up">Belum didaftarkan</span><span class="kpi-v" style="color:#304DDE">${cnt('todo')}</span><span class="muted xs">menunggu keputusan Admin HO</span></div>
-              <div class="card pad-s"><span class="lbl up">Didaftarkan</span><span class="kpi-v" style="color:#267346">${cnt('reg')}</span><span class="muted xs">diteruskan ke CBD, masuk kelas A</span></div></div>
-            ${S.banner ? `<div class="note-g" role="status"><span><b>${S.banner} toko didaftarkan ke ${esc(p.name)}.</b> Group brand di bawah kelas A masuk kelas A dan toko diteruskan ke CBD area masing-masing untuk diisi target dan rate.</span><button type="button" class="btn btn-g" style="color:#1D5935" data-on="hideBanner">Tutup</button></div>` : ''}
-            <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:16px">
-              <div class="between"><div class="seg" role="group" aria-label="Filter status">${opts.map(([k, l]) => `<button type="button" class="${S.f === k ? 'on' : ''}" data-on="f" data-f="${k}">${l}</button>`).join('')}</div>
-                <div class="row-f"><input class="inp" type="search" data-k="q" data-inp="q" value="${esc(S.q)}" placeholder="Cari kode atau nama toko..." style="width:240px" aria-label="Cari toko">
-                  <select class="inp" style="width:170px" data-chg="dc" aria-label="Filter DC"><option value="">Semua DC</option>${L.DCS.map((d) => `<option ${S.dc === d ? 'selected' : ''}>${d}</option>`).join('')}</select>
-                  <select class="inp" style="width:170px" data-chg="ch" aria-label="Filter channel"><option value="">Semua channel</option>${L.channels(p.id).map((c) => `<option value="${c.channel_code}" ${S.ch === c.channel_code ? 'selected' : ''}>${esc(L.channelOf(c.channel_code).name)}</option>`).join('')}</select>
-                  <select class="inp" style="width:150px" data-chg="type" aria-label="Filter tipe toko"><option value="">Semua tipe</option><option ${S.type === 'Single' ? 'selected' : ''}>Single</option><option ${S.type === 'Group' ? 'selected' : ''}>Group</option></select></div></div>
-              ${selCodes.length ? `<div class="note-b" style="justify-content:space-between;flex-wrap:wrap;align-items:center"><span><b>${selCodes.length} toko dipilih</b> · group brand di bawah kelas A akan masuk kelas A, lalu diteruskan ke CBD area masing-masing.</span>
-                <span class="row-f"><button type="button" class="btn btn-s sm" data-on="clearSel">Batal pilih</button><button type="button" class="btn btn-p sm" data-on="regSel">Daftarkan ke Program</button></span></div>` : ''}
-              <div class="tblbox"><div style="min-width:1000px"><div class="gr" style="${cols}"><div class="th"><input type="checkbox" data-chg="all" ${selectable.length && selectable.every((x) => S.sel[x.part.code]) ? 'checked' : ''} ${selectable.length ? '' : 'disabled'} aria-label="Pilih semua"></div>
-                <div class="th">Kode</div><div class="th">Toko</div><div class="th">DC · Channel</div><div class="th">Tipe</div><div class="th">Baseline terdekat ke kelas A</div><div class="th">Status</div><div class="th">Aksi</div></div>
-                ${vis.map((x) => `<div class="gr" style="${cols}${S.sel[x.part.code] && x.status === 'todo' ? 'background:#F5F7FE;' : ''}"><div class="td"><input type="checkbox" data-chg="sel" data-code="${esc(x.part.code)}" ${S.sel[x.part.code] && x.status === 'todo' ? 'checked' : ''} ${x.status === 'todo' ? '' : 'disabled'} aria-label="Pilih ${esc(x.part.name)}"></div>
-                  <div class="td b">${esc(x.part.code)}</div><div class="td c"><b>${esc(x.part.name)}</b><span class="muted">${esc(x.part.sub)}</span></div><div class="td c"><span>${esc(x.part.dc)}</span><span class="muted">${esc(L.channelOf(x.part.channel).name)}</span></div>
-                  <div class="td">${chip(x.part.kind, 'c-grey')}</div><div class="td" style="flex-direction:column;align-items:stretch;gap:4px"><div class="between"><b>${esc(x.el.top.g.name)}</b><span>${Math.round(x.el.top.ratio)}%</span></div>${bar(x.el.top.ratio)}<span class="muted">${fr(x.el.top.best)} / min ${fr(x.el.top.min)}</span></div>
-                  <div class="td">${chip(META[x.status][0], META[x.status][1])}</div><div class="td"><button type="button" class="btn btn-s sm" data-on="open" data-code="${esc(x.part.code)}">Lihat Detail</button></div></div>`).join('')
-                  || '<div class="td muted" style="justify-content:center;padding:24px">Tidak ada toko exception untuk filter ini.</div>'}</div></div></section>${det}`;
+          if (cur) {
+            const hist = L.regs().filter((r) => r.code === cur.part.code && r.program_id !== p.id && r.status !== 'CANCELLED').map((r) => { const q_ = L.program(r.program_id); return `${q_ ? q_.code.replace(/^LP-(\d{4}).*/, 'LP $1') : 'Program lain'}: ikut${r.via_exception ? ' sebagai whitelist' : ''}`; });
+            dlg = modal(`Profil Toko · ${cur.part.name}`, `<div class="cx-grid4">${[['Kode', cur.part.code], ['DC', cur.part.dc], ['Channel', L.channelOf(cur.part.channel).name], ['Pelanggan sejak', sinceOf(cur.part.code)]].map(([l, v]) => `<div class="cx-col"><span class="t-sm-b">${l}</span><span class="t-body">${esc(v)}</span></div>`).join('')}</div>
+              ${cur.exc ? `<div class="cx-alert ok"><span class="ic">✓</span><div><b>Sudah diajukan ke CBD</b>Toko masuk kelas A dan muncul di Daftar Toko CBD dengan penanda via whitelist.</div></div>` : !cur.open ? '<div class="cx-alert info"><span class="ic">i</span><div><b>Pendaftaran channel belum dibuka</b>Toko tetap dapat diajukan. CBD melihat label Belum dibuka sampai Fase Pendaftaran channel dipublikasikan.</div></div>' : ''}
+              <span class="t-strong">Baseline vs minimum kelas A (Rp juta per bulan)</span>
+              <div class="cx-table"><table><tbody>${cur.el.brands.filter((b) => b.best > 0 && isFinite(b.min)).map((b) => { const pct = Math.min(100, b.ratio);
+                return `<tr><td class="t-strong" style="width:120px">${esc(b.g.name)}</td><td><div style="height:8px;border-radius:4px;background:#EBEBEB;overflow:hidden"><div style="height:100%;width:${pct}%;background:#304DDE"></div></div></td>
+                  <td class="t-sm" style="width:150px">Baseline ${jtx(b.best)} dari minimum ${jtx(b.min)}</td><td class="t-sm-b" style="width:140px">${b.best >= b.min ? 'Memenuhi' : `Kurang Rp ${((b.min - b.best) / 1e6).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} jt (${Math.round(b.ratio)}%)`}</td></tr>`; }).join('')}</tbody></table></div>
+              <span class="t-sm">Baseline memakai nilai tertinggi antara sell-in dan sell-out. Batang menunjukkan persentase terhadap minimum kelas A.</span>
+              <div class="cx-col"><span class="t-sm-b">Riwayat Program</span><span class="t-body">${esc(hist.join('; ') || 'Belum pernah ikut program')}</span></div>`,
+              `<button type="button" class="cx-btn cx-t" data-on="closeDlg">Tutup</button>${cur.exc ? '' : `<button type="button" class="cx-btn cx-p" data-on="ajukan" data-code="${esc(cur.part.code)}">Ajukan ke CBD</button>`}`, 'l');
+          }
+          return `<div class="cx-col" style="gap:4px"><h1 class="t-h3" style="font-size:24px;line-height:32px">Toko Whitelist</h1><span class="t-sm">Toko yang baseline-nya di bawah kelas A untuk semua group brand. Ajukan ke CBD agar toko dapat didaftarkan sebagai kelas A.</span></div>
+            <div class="cx-grid3">${tile('Toko whitelist', all.length, 'baseline di bawah kelas A')}${tile('Sudah diajukan', sent, 'terlihat di Daftar Toko CBD')}${tile('Belum diajukan', all.length - sent, 'menunggu keputusan Admin HO')}</div>
+            <section class="cx-card" style="gap:16px"><div class="cx-row" style="align-items:flex-end;gap:12px">
+                <label class="cx-field" style="width:340px;max-width:100%"><span class="cx-label">Program</span><select class="cx-in md" data-chg="prog">${progs.map((x) => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></label>
+                <label class="cx-field" style="width:180px"><span class="cx-label">DC</span><select class="cx-in md" data-chg="dc"><option value="">Semua DC</option>${L.DCS.map((d) => `<option ${S.dc === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
+                <label class="cx-field" style="width:180px"><span class="cx-label">Channel</span><select class="cx-in md" data-chg="ch"><option value="">Semua channel</option>${L.channels(p.id).map((c) => `<option value="${c.channel_code}" ${S.ch === c.channel_code ? 'selected' : ''}>${esc(L.channelOf(c.channel_code).name)}</option>`).join('')}</select></label>
+                <div class="cx-search" style="width:280px;max-width:100%;margin-left:auto"><input class="cx-in md" type="search" data-k="q" data-inp="q" value="${esc(S.q)}" placeholder="Cari kode atau nama toko" aria-label="Cari toko"></div></div>
+              ${all.length ? `<div class="cx-table"><table><thead><tr><th>Kode</th><th>Toko</th><th>DC</th><th>Channel</th><th>Tipe</th><th>Terdekat ke kelas A</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+                ${vis.map((x) => `<tr><td>${esc(x.part.code)}</td><td><div class="cx-col" style="gap:0;max-width:150px"><span class="t-strong">${esc(x.part.name)}</span><span class="t-sm">${esc(x.part.kind === 'Group' ? x.part.sub : (L.store(x.part.code) || {}).address || x.part.sub)}</span></div></td>
+                  <td>${esc(x.part.dc)}</td><td>${esc(L.channelOf(x.part.channel).name)}</td><td>${esc(x.part.kind)}</td><td class="t-strong">${esc(x.el.top.g.name)} ${Math.round(x.el.top.ratio)}%</td>
+                  <td><div class="cx-col" style="gap:4px;align-items:flex-start">${x.exc ? tag('Diajukan', 'ok') : tag('Belum diajukan')}${!x.open && !x.exc ? '<span class="t-sm">Channel belum dibuka</span>' : ''}</div></td>
+                  <td><div class="cx-row" style="gap:8px;flex-wrap:nowrap"><button type="button" class="cx-btn cx-s sm" data-on="open" data-code="${esc(x.part.code)}">Lihat Detail</button>${x.exc ? '' : `<button type="button" class="cx-btn cx-t sm" data-on="ajukan" data-code="${esc(x.part.code)}">Ajukan</button>`}</div></td></tr>`).join('')
+                  || '<tr><td colspan="8" class="t-sm" style="text-align:center;padding:24px">Tidak ada toko untuk filter ini.</td></tr>'}</tbody></table></div>
+                <span class="t-sm">Menampilkan ${vis.length} dari ${all.length} toko whitelist</span>`
+                : '<div class="cx-sub" style="align-items:center;text-align:center;padding:40px 24px;gap:6px"><span class="t-h5">Belum ada toko whitelist</span><span class="t-sm">Toko dengan baseline di bawah kelas A untuk semua group brand akan muncul di sini secara otomatis.</span></div>'}</section>${dlg}`;
         },
         on: {
-          prog: (S, el) => { S.prog = Number(el.value); S.sel = {}; }, f: (S, el) => { S.f = el.dataset.f; }, q: (S, el) => { S.q = el.value; return true; },
-          dc: (S, el) => { S.dc = el.value; }, type: (S, el) => { S.type = el.value; }, ch: (S, el) => { S.ch = el.value; },
-          sel: (S, el) => { S.sel[el.dataset.code] = el.checked; },
-          all: (S, el) => { root.querySelectorAll('input[data-chg="sel"]:not(:disabled)').forEach((c) => { S.sel[c.dataset.code] = el.checked; }); },
-          clearSel: (S) => { S.sel = {}; },
-          open: (S, el) => { S.open = el.dataset.code; S.note = ''; }, closeDlg: (S) => { S.open = null; },
-          note: (S, el) => { S.note = el.value; }, hideBanner: (S) => { S.banner = null; },
-          regOne: (S) => { register(S, [S.open], S.note); },
-          regSel: (S) => { register(S, Object.keys(S.sel).filter((k) => S.sel[k]), ''); },
+          prog: (S, el) => { S.prog = Number(el.value); }, dc: (S, el) => { S.dc = el.value; }, ch: (S, el) => { S.ch = el.value; }, q: (S, el) => { S.q = el.value; return true; },
+          open: (S, el) => { S.open = el.dataset.code; }, closeDlg: (S) => { S.open = null; },
+          ajukan: (S, el) => { const code = el.dataset.code; if (!L.exceptionOf(S.prog, code)) DB.insert(L.T.exc, { program_id: S.prog, code, status: 'SUBMITTED', note: '', by: user.id, at: L.now() }); DB.save();
+            const part = L.participant(code); flash('success', `${esc(part ? part.name : code)} diajukan ke CBD sebagai toko whitelist (kelas A).`); },
         },
       });
-      function register(S, codes, note) {
-        const u = UI.currentUser();
-        for (const code of codes) if (!L.exceptionOf(S.prog, code)) DB.insert(L.T.exc, { program_id: S.prog, code, status: 'SUBMITTED', note: note.trim(), by: u.id, at: L.now() });
-        DB.save(); S.banner = codes.length; S.sel = {}; S.open = null;
-      }
     });
   });
 
-  // ---------------------------------------------------------------- Master Data · Customer Group (CBD)
-  route('/customer-group', ({}, q, { user }) => {
-    if (!['CBD', 'ADMIN_HO', 'SUPERADMIN'].includes(user.role)) UI.fail('Tidak ada akses');
-    const dc = userDc(user);
-    return L.page('Customer Group', (root) => {
-      L.view(root, {
-        state: { dlg: null, q: '' },
-        html: (S) => {
-          const groups = L.custGroups().filter((g) => !dc || g.dc === dc);
-          const locked = (g) => L.regs().some((r) => r.code === g.code && ['IN_APPROVAL', 'MOU_PENDING', 'AWAITING_DOCS', 'DOC_REVIEW', 'DOC_REVISION'].includes(r.status));
-          const hasReg = (g) => L.regs().some((r) => r.code === g.code && r.status !== 'CANCELLED');
-          const cols = 'grid-template-columns: 120px minmax(180px,1fr) 140px minmax(280px,2fr) 170px;';
-          const d = S.dlg;
-          let dlg = '';
-          if (d) {
-            const free = L.stores().filter((s) => (!dc || s.dc === dc) && (!L.groupOfStore(s.code) || (d.id && L.groupOfStore(s.code).id === d.id)) && (!d.members.length || s.channel === L.store(d.members[0]).channel));
-            const qq = d.q.trim().toLowerCase();
-            dlg = L.dialog(d.id ? 'Ubah Customer Group' : 'Buat Customer Group', `<div class="g2"><label class="field lbl">Kode<input class="inp" value="${esc(d.code)}" readonly></label><label class="field lbl">Nama group<input class="inp" data-k="gname" data-inp="gname" value="${esc(d.name)}" placeholder="mis. Group Melati"></label></div>
-              <div class="field"><div class="between"><span class="lbl">Anggota · ${d.members.length} toko</span><input class="inp sm" style="width:220px" data-k="gq" data-inp="gq" value="${esc(d.q)}" placeholder="Cari toko..."></div>
-                <div class="box" style="max-height:280px;overflow-y:auto">${free.filter((s) => !qq || (s.code + ' ' + s.name).toLowerCase().includes(qq)).map((s) => `<label class="ck"><input type="checkbox" data-chg="gm" data-code="${s.code}" ${d.members.includes(s.code) ? 'checked' : ''}><span class="col-f" style="gap:0;flex:1"><b>${esc(s.name)}</b><span class="muted xs">${esc(s.code)} · ${esc(s.address)} · ${esc(L.channelOf(s.channel).name)}</span></span></label>`).join('') || '<div class="ck muted">Tidak ada toko yang bisa dipilih.</div>'}</div>
-                <span class="muted xs">Satu toko hanya boleh ada di satu group. Anggota satu group harus dari channel yang sama.</span></div>${d.err ? `<div class="note-r">${esc(d.err)}</div>` : ''}`,
-              `<button type="button" class="btn btn-s" data-on="closeDlg">Batal</button><button type="button" class="btn btn-p" data-on="gSave">Simpan</button>`, 'w680');
-          }
-          return `<div class="between" style="align-items:flex-end"><div class="col-f" style="gap:6px"><h1 class="title">Customer Group</h1><p class="muted" style="margin:0">Group toko di ${esc(dc || 'semua DC')}. Toko dalam group didaftarkan lewat group-nya.</p></div>
-              ${user.role === 'CBD' ? `<button type="button" class="btn btn-p" data-on="new">${L.ico.plus}Buat Customer Group</button>` : ''}</div>
-            <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:16px"><div class="tblbox"><div style="min-width:960px"><div class="gr" style="${cols}"><div class="th">Kode</div><div class="th">Nama</div><div class="th">DC · Channel</div><div class="th">Anggota</div><div class="th">Aksi</div></div>
-              ${groups.map((g) => { const lk = locked(g); const first = L.store(g.members[0]) || {}; return `<div class="gr" style="${cols}"><div class="td b">${esc(g.code)}</div><div class="td c"><b>${esc(g.name)}</b>${lk ? '<span class="muted">Terkunci: pendaftaran sedang diproses</span>' : ''}</div>
-                <div class="td c"><span>${esc(g.dc)}</span><span class="muted">${esc(L.channelOf(first.channel).name)}</span></div><div class="td wrap">${g.members.map((c) => chip((L.store(c) || {}).name || c, 'c-grey')).join('')}</div>
-                <div class="td">${user.role === 'CBD' ? `<button type="button" class="btn btn-s sm" data-on="edit" data-id="${g.id}" ${lk ? 'disabled' : ''}>Ubah</button>${hasReg(g) ? '' : `<button type="button" class="x" aria-label="Hapus group" data-on="del" data-id="${g.id}">${L.ico.trash}</button>`}` : '<span class="muted xs">Dikelola CBD</span>'}</div></div>`; }).join('')
-              || '<div class="td muted" style="justify-content:center;padding:24px">Belum ada customer group.</div>'}</div></div></section>${dlg}`;
-        },
-        on: {
-          new: (S) => { const pre = `G-${({ 'DC Pekanbaru': 'PKU', 'DC Padang': 'PDG', 'DC Medan': 'MDN', 'DC Batam': 'BTM' })[dc] || 'HO'}-`; const n = L.custGroups().filter((g) => g.code.startsWith(pre)).map((g) => Number(g.code.slice(pre.length)) || 0);
-            S.dlg = { id: null, code: pre + String((n.length ? Math.max(...n) : 0) + 1).padStart(2, '0'), name: '', members: [], q: '', err: '' }; },
-          edit: (S, el) => { const g = L.custGroup(el.dataset.id); S.dlg = { id: g.id, code: g.code, name: g.name, members: g.members.slice(), q: '', err: '' }; },
-          del: (S, el) => { if (!confirm('Hapus customer group ini? Toko anggotanya kembali menjadi toko single.')) return false; DB.remove(L.T.groups, (g) => g.id === Number(el.dataset.id)); DB.save(); },
-          closeDlg: (S) => { S.dlg = null; },
-          gname: (S, el) => { S.dlg.name = el.value; },
-          gq: (S, el) => { S.dlg.q = el.value; return true; },
-          gm: (S, el) => { const m = S.dlg.members; const c = el.dataset.code; if (el.checked && !m.includes(c)) m.push(c); if (!el.checked) m.splice(m.indexOf(c), 1); },
-          gSave: (S) => { const d = S.dlg; if (!d.name.trim()) { d.err = 'Nama group wajib diisi.'; return; } if (d.members.length < 2) { d.err = 'Pilih minimal dua toko.'; return; }
-            if (d.id) Object.assign(L.custGroup(d.id), { name: d.name.trim(), members: d.members.slice() });
-            else DB.insert(L.T.groups, { code: d.code, name: d.name.trim(), dc: dc || L.store(d.members[0]).dc, members: d.members.slice(), owner_id: user.id, created_at: L.now() });
-            DB.save(); S.dlg = null; },
-        },
-      });
-    });
-  });
+  // Master Data · Loyalty Customer Group dipindah ke lp-group.js (mockup S29–S34)
 })();

@@ -208,10 +208,10 @@
     const fset = ch.fr;
     const rentSum = fset.rent.on ? P.rent.reduce((a, r) => a + rpNum(r.val), 0) : 0;
     const actSum = fset.act.on ? P.act.reduce((a, r) => a + (r.on ? rpNum(r.val) : 0), 0) : 0;
-    const othSum = fset.oth.on ? P.oth.reduce((a, r) => a + (r.on ? rpNum(r.val) : 0), 0) : 0;
+    const othSum = fset.oth.on ? P.oth.reduce((a, r) => a + rpNum(r.val), 0) : 0; // Lainnya: nilai opsional
     const incomplete = !frOn || !joined ? 0 : (fset.rent.on ? P.rent.filter((r) => !rpNum(r.val) || (codes.length > 1 && !r.store)).length : 0)
       + (fset.act.on ? P.act.filter((r) => (r.on ? !rpNum(r.val) : !String(r.note || '').trim()) || (codes.length > 1 && !r.store)).length : 0)
-      + (fset.oth.on ? P.oth.filter((r) => (r.on ? !String(r.obj || '').trim() || !rpNum(r.val) : !String(r.note || '').trim()) || (codes.length > 1 && !r.store)).length : 0);
+      + (fset.oth.on ? P.oth.filter((r) => !String(r.obj || r.note || '').trim()).length : 0);
     return { g, u, joined, sales, recTag, tag, base, g0, gOk, g1, g2, gs, gsOk, monthly, annual, ratio, t1, t2, semAnnual, semS1: semBudget * ratio.s1 / 100, semS2: semBudget * ratio.s2 / 100, k, viaExc, tierY, tierS, rec, semV, yrV, frV, total, cap,
       semBudget, yrRp, frBudget, totalRp: semBudget + yrRp + frBudget, rentSum, actSum, othSum, used: joined && frOn ? rentSum + actSum + othSum : 0, incomplete };
   }
@@ -228,7 +228,7 @@
       if (!c.base) { add(c, 'NO_SALES', 'Belum ada data penjualan untuk group brand ini.', 'hard'); return; }
       if (!c.gOk) add(c, 'GROWTH_EMPTY', 'Growth yearly belum diisi.', 'hard');
       if (!c.k) add(c, 'OUTSIDE_CLASS', `Baseline ${fj(c.base)} di luar semua kelas${(ch.matrix[c.g.id] || [])[0] ? ` (kelas terendah mulai ${fj(ch.matrix[c.g.id][0].bmin * 1e6)})` : ''}. Rate diisi manual.`, 'appr');
-      else if ((S.yearly && c.tierY < 0) || (S.semester && c.tierS < 0)) add(c, 'BELOW_LOWEST_TIER', `Growth yearly ${c.gOk ? c.g0 : 0}% di bawah tier terendah (${tiers0(c)}%).`, 'appr');
+      else if ((S.yearly && c.tierY < 0) || (S.semester && c.tierS < 0)) add(c, 'BELOW_LOWEST_TIER', `Growth yearly ${c.gOk ? c.g0 : 0}% di bawah tier terendah (${tiers0(c)}%). Group brand ini tidak dapat ikut.`, 'hard');
       const keys = [S.semester && 'sem', S.yearly && 'yr', FR(p) && 'fr'].filter(Boolean);
       if (keys.some((key) => c.u[key] !== null && c.u[key] !== undefined && String(c.u[key]).trim() !== '' && c.rec[key] !== null && !near(pnum(c.u[key]), c.rec[key]))) add(c, 'RATE_CHANGED', 'Rate berbeda dari rekomendasi tier.', 'appr');
       const below = (S.semester && isFinite(S.min_sem) && isFinite(c.semV) && c.semV < S.min_sem) || (S.yearly && isFinite(S.min_yearly) && isFinite(c.yrV) && c.yrV < S.min_yearly) || (FR(p) && isFinite(S.min_fr) && isFinite(c.frV) && c.frV < S.min_fr);

@@ -193,10 +193,10 @@
     // Admin Sales DC: Generate MoU → Upload Berkas Toko → Review from HO (mockup "Pendaftaran: MOU & Review HO")
     if (is('ADMIN_SALES_DC', 'ADMIN_DC')) reg.push(['Generate MoU', '/berkas/generate', bc('generate')], ['Upload Berkas Toko', '/berkas/upload', bc('upload')], ['Review from HO', '/berkas/revisi', bc('revisi')]);
     if (is('ADMIN_HO', 'SUPERADMIN')) reg.push(['Review Berkas', '/berkas/review', bc('review')]);
-    if (is(...SETUP_ROLES)) reg.push(['Toko Exception', '/exception']);
+    if (is(...SETUP_ROLES)) reg.push(['Toko Whitelist', '/exception']);
     if (reg.length) groups.push({ icon: 'flaticon2-writing', title: 'Pendaftaran', items: reg });
     if (is('ADMIN_SALES_HO')) groups.push({ icon: 'flaticon2-writing', title: 'Berkas Pendaftaran', items: [['Review Berkas', '/berkas/review', bc('review')]] });
-    if (is('CBD', ...SETUP_ROLES)) groups.push({ icon: 'flaticon2-layers-1', title: 'Master Data', items: [['Customer Group', '/customer-group']] });
+    if (is('CBD', ...SETUP_ROLES)) groups.push({ icon: 'flaticon2-layers-1', title: 'Master Data', items: [['Loyalty Customer Group', '/customer-group']] });
     const saved = sideGroupState();
     // item aktif: href paling spesifik yang cocok dengan halaman sekarang
     const all = groups.flatMap((g) => g.items.map(([, href]) => href)).filter((href) => hrefActive(href, path, query));

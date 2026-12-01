@@ -174,11 +174,13 @@
               ${field('Nama program', `<input class="cx-in ${S.err.name ? 'bad' : ''}" data-k="name" data-inp="name" value="${esc(S.name)}">`, { req: true, err: S.err.name })}
               <div class="cx-grid2">${field('Periode mulai', `<input class="cx-in" type="date" data-chg="start" value="${S.start}">`, { req: true })}
                 ${field('Periode selesai', `<input class="cx-in ${S.err.end ? 'bad' : ''}" type="date" data-chg="end" value="${S.end}">`, { req: true, err: S.err.end })}</div>
-              <hr class="cx-hr"><div class="cx-col"><h3 class="t-h5">Mekanisme</h3><span class="t-sm">Berlaku untuk semua channel di program ini.</span></div>
-              ${[['sem', 'Rebate semester', 'Target dan batas cair per semester (S1 dan S2).'], ['yr', 'Rebate yearly', 'Rebate tahunan berdasarkan growth yearly.'], ['fr', 'Fixed rebate', 'Rebate tetap dengan rincian (Visibility Rent, Aktivitas, Lainnya).']]
+              <hr class="cx-hr">
+              ${[['sem', 'Rebate semester', 'Target dan batas cair per semester (S1 dan S2).'], ['yr', 'Rebate yearly', 'Rebate tahunan berdasarkan growth yearly.']]
                 .map(([k, t, d]) => `<div class="cx-row" style="flex-wrap:nowrap;align-items:flex-start">${sw(S[k], `data-on="mech" data-f="${k}" aria-label="${t}"`)}<div class="cx-col" style="gap:2px"><span class="t-strong">${t}</span><span class="t-sm">${d}</span></div></div>`).join('')}
+              <hr class="cx-hr"><div class="cx-row" style="flex-wrap:nowrap">${sw(S.fr, 'data-on="mech" data-f="fr" aria-label="Program memiliki fixed rebate"')}<span class="t-strong">Program memiliki fixed rebate</span></div>
               ${S.err.mech ? `<span class="cx-err">${esc(S.err.mech)}</span>` : ''}
-              ${S.fr ? field('Nama fixed rebate', `<input class="cx-in ${S.err.fr ? 'bad' : ''}" data-k="frName" data-inp="frName" value="${esc(S.frName)}" placeholder="Contoh: Vision Compass">`, { req: true, err: S.err.fr }) : ''}
+              ${S.fr ? field('Nama fixed rebate', `<input class="cx-in ${S.err.fr ? 'bad' : ''}" data-k="frName" data-inp="frName" value="${esc(S.frName)}" placeholder="Contoh: Vision Compass">`, { req: true, err: S.err.fr })
+                + `<div class="cx-soft" style="padding:12px 16px"><span class="t-strong">${esc(S.frName.trim() || 'Fixed rebate')}</span><span class="t-sm">Aktif. Fixed rebate diatur di tingkat program, bukan di channel.</span></div>` : ''}
               <hr class="cx-hr"><div class="cx-row" style="align-items:flex-start;flex-wrap:nowrap">${sw(S.multi, 'data-on="multi" aria-label="Toko boleh mengikuti program lain"')}
                 <div class="cx-col"><span class="t-strong">Toko boleh mengikuti program lain</span><span class="t-sm">${S.multi ? 'Toko yang sudah terdaftar di program lain tetap bisa didaftarkan ke program ini.' : 'Toko yang sudah terdaftar di program lain dengan periode beririsan tidak bisa didaftarkan ke program ini.'}</span></div></div>`;
             side = ['Langkah 1 dari 3: Informasi Program', ['Kode program dibuat otomatis.', 'Periode menentukan bulan aktif program.', 'Isian belum disimpan. Program baru dibuat di langkah terakhir.'], 'Lanjut: Setup Brand', '<a class="cx-btn cx-s lg full" href="#/setup">Batal</a>'];
@@ -231,7 +233,7 @@
               <button type="button" class="cx-btn cx-p lg full" data-on="next">${side[2]}</button>${side[3]}</aside></div>${dlg}`;
         },
         on: {
-          name: (S, el) => { S.name = el.value; }, frName: (S, el) => { S.frName = el.value; },
+          name: (S, el) => { S.name = el.value; }, frName: (S, el) => { S.frName = el.value; return true; },
           start: (S, el) => { S.start = el.value; }, end: (S, el) => { S.end = el.value; },
           mech: (S, el) => { S[el.dataset.f] = !S[el.dataset.f]; }, multi: (S) => { S.multi = !S.multi; },
           addGroup: (S) => { S.groups.push({ name: '', members: [], others: [] }); },

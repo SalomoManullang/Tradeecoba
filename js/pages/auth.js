@@ -3,13 +3,14 @@
   const { h, route, actions, clicks, session, done, go, flash, render } = UI;
   const { esc } = h;
 
-  // Pilih role (tanpa login). Sementara hanya CBD dan Admin HO; role lain tetap ada di kode, nanti dibuka lagi di sini.
-  const PICK_ROLES = ['CBD', 'ADMIN_HO'];
+  // Pilih role (tanpa login). Sementara hanya Admin HO dan satu CBD; role lain tetap ada di kode, nanti dibuka lagi di sini.
+  // satu akun per role: Admin HO dan CBD Pekanbaru (akun lain tetap ada di data)
+  const PICK_USERS = ['admin.ho@tradee.test', 'cbd.pku@tradee.test'];
   const roleLabel = (u) => { const r = h.ROLE_LABEL[u.role] || u.role; const extra = u.channel_codes ? u.channel_codes.join(', ') : u.lp_dc || '';
     const nm = String(u.name || '').replace(/\s*\(Demo\)$/, ''); const showName = nm && !nm.toLowerCase().startsWith(r.toLowerCase()) && nm !== extra;
     return [r, extra].filter(Boolean).join(' · ') + (showName ? ` (${nm})` : ''); };
   function roleSelect(sel) {
-    return `<select class="form-control" id="role-pick" name="uid" required>${DB.t('users').filter((u) => PICK_ROLES.includes(u.role) || u.id === sel).map((u) => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(roleLabel(u))}</option>`).join('')}</select>`;
+    return `<select class="form-control" id="role-pick" name="uid" required>${DB.t('users').filter((u) => PICK_USERS.includes(u.email) || u.id === sel).map((u) => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(roleLabel(u))}</option>`).join('')}</select>`;
   }
 
   // Kerangka halaman login-3 Tradee: background login6.png + kotak di kiri / tengah
